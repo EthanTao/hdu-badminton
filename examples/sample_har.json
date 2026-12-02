@@ -1,0 +1,110 @@
+{
+  "log": {
+    "version": "1.2",
+    "creator": {
+      "name": "sample",
+      "version": "1"
+    },
+    "entries": [
+      {
+        "startedDateTime": "2026-12-01T19:59:58.000+08:00",
+        "time": 42,
+        "request": {
+          "method": "GET",
+          "url": "https://venue.example.edu/api/venue/slots?date=2026-12-03",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ],
+          "queryString": [
+            {
+              "name": "date",
+              "value": "2026-12-03"
+            }
+          ],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 120,
+            "mimeType": "application/json",
+            "text": "{\"code\":0,\"data\":[{\"courtId\":\"C1\",\"courtName\":\"1号场\",\"slots\":[{\"id\":\"S1\",\"begin\":\"18:00\",\"end\":\"19:00\",\"left\":2},{\"id\":\"S2\",\"begin\":\"19:00\",\"end\":\"20:00\",\"left\":0}]},{\"courtId\":\"C2\",\"courtName\":\"2号场\",\"slots\":[{\"id\":\"S3\",\"begin\":\"18:00\",\"end\":\"19:00\",\"left\":1}]}]}"
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 120
+        },
+        "cache": {},
+        "timings": {
+          "send": 1,
+          "wait": 40,
+          "receive": 1
+        }
+      },
+      {
+        "startedDateTime": "2026-12-01T20:00:00.300+08:00",
+        "time": 88,
+        "request": {
+          "method": "POST",
+          "url": "https://venue.example.edu/api/venue/book",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "queryString": [],
+          "cookies": [],
+          "postData": {
+            "mimeType": "application/json",
+            "text": "{\"courtId\":\"C1\",\"slotId\":\"S1\",\"date\":\"2026-12-03\"}"
+          },
+          "headersSize": -1,
+          "bodySize": 60
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 40,
+            "mimeType": "application/json",
+            "text": "{\"success\":true,\"data\":{\"orderId\":\"R123456\"}}"
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 40
+        },
+        "cache": {},
+        "timings": {
+          "send": 1,
+          "wait": 80,
+          "receive": 1
+        }
+      }
+    ]
+  }
+}

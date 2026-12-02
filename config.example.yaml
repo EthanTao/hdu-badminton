@@ -1,0 +1,62 @@
+# 场馆速约助手 配置文件
+# ------------------------------------------------------------------
+# 说明：这个文件是「默认模板」。程序第一次启动会自动复制一份到
+#       %APPDATA%\HduBadminton\config.yaml，平时请用界面上的
+#       「设置」页修改，一般不需要手动编辑本文件。
+# ------------------------------------------------------------------
+
+# ============ 登录方式 ============
+# hdu = 杭电真实接口（推荐，靠钉钉工作台免登拿到的登录凭证）
+api:
+  adapter: "hdu"
+  base_url: "https://sportmeta.hdu.edu.cn/book"
+  token_file: "state/token.json"
+  auto_refresh_token: true
+  verify_tls: true
+  timeout_s: 8
+  file: "api.yaml"
+
+# ============ 想抢的场 ============
+target:
+  # 预约哪一天：2 = 后天（学校每天晚上 20:00 放出后天的场地）
+  day_offset: 2
+  # 指定日期（YYYY-MM-DD），一般留空，留空就按 day_offset 自动算
+  date: ""
+  venue_name: "综合馆羽毛球"
+  venue_type: "badminton"
+  # 场地编号，留空 = 有哪个抢哪个（推荐）。想固定场地可填 ["5号场"] 这类名字
+  courts: []
+  # 想抢的时段开始时间，推荐 18:00 和 19:00（连续两小时）
+  slots: ["18:00", "19:00"]
+  # 一次最多连订几个时段：2 = 18:00-20:00 两小时
+  max_span_slots: 2
+  # 最多抢几片场：1 = 抢到一片就好
+  max_bookings: 1
+  # 放号瞬间一轮最多试几个候选（防止请求太密被风控）
+  max_attempts_per_round: 8
+  # 同伴：空着 = 抢到后自动邀请好友列表里的第一位（推荐）
+  # 想指定某人，填好友昵称（如 ["张三"]），界面「设置」页也能选
+  companions: []
+  # true = 只演练不真正下单（第一次用建议先开着试一次）
+  dry_run: true
+
+# ============ 放号时间 ============
+release:
+  time: "20:00:00"
+  timezone: "Asia/Shanghai"
+  poll_early_ms: 3000
+  retry_window_ms: 10000
+  poll_interval_ms: 150
+  time_sync: true
+
+# ============ 通知（暂时不用） ============
+notify:
+  provider: "none"
+  token: ""
+  endpoint: ""
+
+# ============ 运行目录 ============
+runtime:
+  log_dir: "logs"
+  state_dir: "state"
+  user_agent: ""

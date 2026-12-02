@@ -1,0 +1,35 @@
+# 由 har2api 生成；TODO 行按实际返回结构改字段名（即 parse 段）
+base_url: "https://venue.example.edu"
+headers:
+  "Content-Type": "application/json"
+
+list:
+  path: "/api/venue/slots"
+  method: "GET"
+  query:
+    date: "{{date}}"
+  success: ""
+
+parse:
+  items: "data"            # TODO 可约列表的路径，如 data.list / data.rows
+  court_id: "courtId"      # TODO 场地 ID
+  court_name: "courtName"  # TODO 场地名
+  slots: "slots"           # TODO 时段嵌套层；扁平结构删掉这一行
+  slot_id: "id"            # TODO 时段 ID
+  start: "begin"           # TODO 开始时间
+  end: "end"               # TODO 结束时间
+  left: "left"             # TODO 余量（没有就删掉）
+
+book:
+  path: "/api/venue/book"
+  method: "POST"
+  # 抓到的下单请求体：{"courtId": "C1", "slotId": "S1", "date": "2026-12-03"}
+  json:
+    courtId: "{{court_id}}"
+    slotId: "{{slot_id}}"
+    date: "{{date}}"
+  success: "success"          # TODO 成功判定字段
+  order_id: "data.orderId"     # TODO 订单号字段
+
+# 邀请同伴（规则要求发起后 10 分钟内至少邀到 1 人，否则自动取消）
+invite: {}

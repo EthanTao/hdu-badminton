@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>场馆速约助手</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#ffffff; --ink:#1b2333; --muted:#6b7686; --line:#e6eaf2;
+    --blue:#2f6fed; --blue-weak:#eaf1ff; --green:#1a9c6b; --green-weak:#e7f7f0;
+    --amber:#b7791f; --amber-weak:#fff6e5; --red:#d64545; --red-weak:#fdecec;
+    --shadow:0 6px 22px rgba(25,39,74,.07);
+    --radius:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Segoe UI",sans-serif;
+    font-size:14px;overflow-x:hidden}
+  button{font-family:inherit;font-size:14px;cursor:pointer}
+  h1,h2,h3{font-weight:600;margin:0}
+  .hidden{display:none!important}
+
+  /* 顶栏 */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;
+    padding:16px 26px;background:#fff;border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:12px;min-width:0}
+  .logo{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#3b7bff,#6aa1ff);
+    display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 4px 12px rgba(59,123,255,.3)}
+  .brand h1{font-size:19px;letter-spacing:.3px}
+  .brand p{margin:2px 0 0;color:var(--muted);font-size:12px}
+  .top-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;
+    background:var(--green-weak);color:var(--green);font-size:13px;font-weight:600;white-space:nowrap}
+  .chip.warn{background:var(--amber-weak);color:var(--amber)}
+  .chip.bad{background:var(--red-weak);color:var(--red)}
+  .chip .dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+
+  /* 页签 */
+  .tabs{display:flex;gap:6px;padding:0 26px;background:#fff;border-bottom:1px solid var(--line)}
+  .tab{border:none;background:transparent;padding:13px 16px;color:var(--muted);font-size:14px;
+    border-bottom:2px solid transparent;font-weight:500}
+  .tab:hover{color:var(--ink)}
+  .tab.active{color:var(--blue);border-bottom-color:var(--blue);font-weight:600}
+
+  main{padding:22px 26px 34px;max-width:1220px;margin:0 auto}
+  .panel{display:none}
+  .panel.active{display:block}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:20px 22px}
+  .card h3{font-size:15px;display:flex;align-items:center;gap:8px}
+  .card .sub{color:var(--muted);font-size:12.5px;line-height:1.65;margin-top:6px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+
+  /* 首页 hero */
+  .hero{display:flex;align-items:center;justify-content:space-between;gap:20px;
+    background:linear-gradient(120deg,#2f6fed,#4f8bff 55%,#6aa6ff);color:#fff;border:none;
+    padding:24px 26px;box-shadow:0 10px 28px rgba(47,111,237,.28)}
+  .hero .kicker{font-size:12.5px;opacity:.9;display:flex;align-items:center;gap:8px}
+  .hero-date{font-size:32px;font-weight:700;margin:8px 0 6px;letter-spacing:.5px}
+  .hero-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  .hero-meta .pill{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.25);
+    padding:5px 11px;border-radius:999px;font-size:12.5px;white-space:nowrap}
+  .hero-note{margin-top:12px;font-size:13px;opacity:.95;line-height:1.6;max-width:560px}
+  .hero-timer{text-align:center;flex-shrink:0;min-width:200px}
+  .timer{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:1px}
+  .timer-label{font-size:12.5px;opacity:.9;margin-top:4px}
+  .badge-real{display:inline-flex;align-items:center;gap:6px;background:#fff;color:var(--red);
+    font-weight:700;padding:5px 12px;border-radius:999px;font-size:12.5px}
+  .badge-dry{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.2);
+    color:#fff;font-weight:600;padding:5px 12px;border-radius:999px;font-size:12.5px}
+
+  /* 自动开关卡片 */
+  .card-auto{display:flex;flex-direction:column}
+  .auto-head{display:flex;align-items:center;justify-content:space-between;gap:14px}
+  .auto-state{font-size:13.5px;line-height:1.75;color:var(--muted);margin-top:12px}
+  .card-auto .sub{margin-top:auto;padding-top:10px}
+  .switch{position:relative;width:60px;height:32px;flex-shrink:0}
+  .switch input{opacity:0;width:0;height:0}
+  .slider{position:absolute;inset:0;background:#cfd6e4;border-radius:999px;transition:.2s}
+  .slider:before{content:"";position:absolute;width:26px;height:26px;left:3px;top:3px;background:#fff;
+    border-radius:50%;transition:.2s;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+  .switch input:checked + .slider{background:var(--blue)}
+  .switch input:checked + .slider:before{transform:translateX(28px)}
+  .switch input:disabled + .slider{opacity:.55}
+  .auto-state{font-size:13px;line-height:1.7;color:var(--muted);margin-top:10px}
+  .auto-state b{color:var(--ink)}
+
+  /* 列表 */
+  .kv{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:8px 0;
+    border-bottom:1px dashed var(--line)}
+  .kv:last-child{border-bottom:none}
+  .kv .k{color:var(--muted);font-size:13px;flex-shrink:0}
+  .kv .v{font-weight:600;text-align:right;overflow-wrap:anywhere}
+  .ok{color:var(--green)} .warn{color:var(--amber)} .bad{color:var(--red)}
+
+  .checklist{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+  .check{display:flex;gap:10px;align-items:flex-start;font-size:13px}
+  .check .ico{width:20px;height:20px;border-radius:50%;display:flex;align-items:center;
+    justify-content:center;font-size:12px;flex-shrink:0;margin-top:1px}
+  .check.yes .ico{background:var(--green-weak);color:var(--green)}
+  .check.no .ico{background:var(--red-weak);color:var(--red)}
+  .check .t{font-weight:600}
+  .check .d{color:var(--muted);font-size:12.5px;margin-top:2px;line-height:1.55}
+
+  /* 按钮 */
+  .btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 16px;
+    font-weight:600;color:var(--ink);transition:.15s;white-space:nowrap}
+  .btn:hover{border-color:#c9d3e6;background:#fafbff}
+  .btn:disabled{opacity:.55;cursor:not-allowed}
+  .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn.primary:hover{background:#255fd6}
+  .btn.danger{background:var(--red);border-color:var(--red);color:#fff}
+  .btn.danger:hover{background:#bf3838}
+  .btn.ghost{background:transparent}
+  .btn.small{padding:6px 11px;font-size:12.5px}
+  .btn-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+
+  /* 表单 */
+  .form{display:flex;flex-direction:column;gap:20px;max-width:760px}
+  .field{display:flex;flex-direction:column;gap:8px}
+  .field > label{font-weight:600}
+  .field .hint{color:var(--muted);font-size:12.5px;line-height:1.6}
+  select,input[type=text]{padding:10px 12px;border:1px solid var(--line);border-radius:10px;
+    font-family:inherit;font-size:14px;background:#fff;color:var(--ink);outline:none}
+  select:focus,input[type=text]:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-weak)}
+  .radios{display:flex;flex-wrap:wrap;gap:10px}
+  .radio{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;
+    padding:10px 14px;cursor:pointer;font-size:13.5px;background:#fff}
+  .radio input{accent-color:var(--blue);width:15px;height:15px;margin:0}
+  .radio.sel{border-color:var(--blue);background:var(--blue-weak)}
+  .switch-line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+
+  /* 预约列表 */
+  .order{display:flex;align-items:center;justify-content:space-between;gap:14px;
+    border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:10px;background:#fff}
+  .order .date{font-weight:700;font-size:15px}
+  .order .time{color:var(--blue);font-weight:600}
+  .order .meta{color:var(--muted);font-size:12.5px;margin-top:4px}
+  .tag{display:inline-block;background:var(--green-weak);color:var(--green);border-radius:999px;
+    padding:2px 9px;font-size:11.5px;font-weight:600;margin-left:6px}
+  .tag.gray{background:#eef1f6;color:var(--muted)}
+  .empty{color:var(--muted);font-size:13px;padding:18px 0 6px}
+
+  /* FAQ */
+  details.faq{border:1px solid var(--line);border-radius:12px;padding:0 16px;margin-top:10px;background:#fff}
+  details.faq summary{cursor:pointer;padding:14px 0;font-weight:600;list-style:none;display:flex;
+    justify-content:space-between;gap:10px}
+  details.faq summary::-webkit-details-marker{display:none}
+  details.faq summary:after{content:"＋";color:var(--muted);font-weight:400}
+  details.faq[open] summary:after{content:"－"}
+  details.faq .ans{color:var(--muted);font-size:13px;line-height:1.75;padding:0 0 14px}
+  details.faq .ans b{color:var(--ink)}
+
+  /* 日志 */
+  pre.log{background:#0f1626;color:#d6e0f2;border-radius:12px;padding:14px 16px;font-size:12px;
+    line-height:1.65;overflow:auto;max-height:340px;white-space:pre-wrap;word-break:break-all;
+    font-family:Consolas,"Cascadia Mono",monospace}
+  .log-toolbar{display:flex;align-items:center;gap:10px;margin:12px 0;flex-wrap:wrap}
+
+  /* 弹窗 */
+  .modal-mask{position:fixed;inset:0;background:rgba(15,22,38,.45);display:flex;align-items:center;
+    justify-content:center;padding:24px;z-index:50}
+  .modal{background:#fff;border-radius:16px;max-width:560px;width:100%;padding:24px;
+    box-shadow:0 20px 50px rgba(15,22,38,.3)}
+  .modal h3{font-size:17px;margin-bottom:10px}
+  .modal .body{color:var(--muted);font-size:13.5px;line-height:1.75;white-space:pre-wrap}
+  .modal .body b{color:var(--ink)}
+  .modal .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+
+  /* toast */
+  #toasts{position:fixed;right:22px;bottom:22px;display:flex;flex-direction:column;gap:10px;z-index:60}
+  .toast{background:#1b2333;color:#fff;padding:11px 16px;border-radius:10px;font-size:13px;
+    box-shadow:0 8px 24px rgba(0,0,0,.22);animation:in .18s ease-out;max-width:420px;line-height:1.5}
+  .toast.ok{background:#16845b}
+  .toast.err{background:#c33f3f}
+  @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  .muted{color:var(--muted)}
+  .spacer{flex:1}
+  @media (max-width:1020px){
+    .grid{grid-template-columns:1fr}
+    .hero{flex-direction:column;align-items:flex-start}
+    .hero-timer{align-self:stretch;text-align:left}
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">🏸</div>
+    <div>
+      <h1>场馆速约助手</h1>
+      <p>杭电综合馆羽毛球 · 每晚自动抢后天的场</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="chip" id="loginChip"><span class="dot"></span>读取中…</span>
+    <button class="btn small" id="btnRelogin">重新登录</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="home">首页</button>
+  <button class="tab" data-tab="settings">设置</button>
+  <button class="tab" data-tab="orders">我的预约</button>
+  <button class="tab" data-tab="help">帮助与日志</button>
+</nav>
+
+<main>
+  <!-- ================= 首页 ================= -->
+  <section class="panel active" id="panel-home">
+    <div class="card hero">
+      <div>
+        <div class="kicker" id="heroKicker">正在读取…</div>
+        <div class="hero-date" id="heroDate">—</div>
+        <div class="hero-meta" id="heroMeta"></div>
+        <div class="hero-note" id="heroNote"></div>
+      </div>
+      <div class="hero-timer">
+        <div class="timer" id="countdown">--:--:--</div>
+        <div class="timer-label" id="countdownLabel">距放号</div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card card-auto">
+        <div class="auto-head">
+          <h3>🔔 每晚自动抢场</h3>
+          <label class="switch"><input type="checkbox" id="autoToggle"><span class="slider"></span></label>
+        </div>
+        <div class="auto-state" id="autoState">正在读取…</div>
+        <div class="sub" id="autoHint">开启后，只要电脑开着、钉钉登录着，程序每晚自动帮你抢，抢到后自动邀请同伴。</div>
+      </div>
+
+      <div class="card">
+        <h3>👤 登录状态</h3>
+        <div class="kv"><span class="k">账号</span><span class="v" id="loginName">—</span></div>
+        <div class="kv"><span class="k">状态</span><span class="v" id="loginState">—</span></div>
+        <div class="kv"><span class="k">剩余时间</span><span class="v" id="loginLeft">—</span></div>
+        <div class="btn-row"><button class="btn" id="btnRelogin2">重新登录</button></div>
+        <div class="sub">登录靠钉钉工作台自动完成。提示「登录过期」时点一下「重新登录」即可。</div>
+      </div>
+
+      <div class="card">
+        <h3>📋 上次自动运行</h3>
+        <div id="lastNight" class="sub">还没有自动运行记录。</div>
+      </div>
+
+      <div class="card">
+        <h3>✅ 现在就绪检查</h3>
+        <div class="checklist" id="checks"><div class="sub">正在检查…</div></div>
+        <div class="btn-row"><button class="btn small" id="btnRecheck">重新检查</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 设置 ================= -->
+  <section class="panel" id="panel-settings">
+    <div class="card">
+      <h3>🎯 想抢什么样的场</h3>
+      <div class="form" style="margin-top:16px">
+        <div class="field">
+          <label>开始时间</label>
+          <select id="selStart"></select>
+          <div class="hint">学校每晚 20:00 放出后天的场地。热门的 18:00-20:00 最抢手，可以按需要选。</div>
+        </div>
+
+        <div class="field">
+          <label>抢多久</label>
+          <div class="radios" id="durRadios">
+            <label class="radio"><input type="radio" name="duration" value="2h">2 小时（连续两个时段，推荐）</label>
+            <label class="radio"><input type="radio" name="duration" value="1h">1 小时（一个时段）</label>
+          </div>
+          <div class="hint">学校规定每人每天同一场馆最多约 2 个时段，所以最多 2 小时。</div>
+        </div>
+
+        <div class="field">
+          <label>场地</label>
+          <div class="hint" style="font-size:13px">有哪个空场就抢哪个（推荐）。学校每天开放的场地编号不一样，挑固定场地反而容易抢不到。</div>
+        </div>
+
+        <div class="field">
+          <label>抢到之后邀请谁当同伴</label>
+          <div class="radios" id="compRadios">
+            <label class="radio"><input type="radio" name="companion" value="auto">自动邀请好友列表第一位（推荐）</label>
+            <label class="radio"><input type="radio" name="companion" value="picked">指定好友</label>
+          </div>
+          <select id="selFriend" class="hidden"></select>
+          <div class="hint">学校规定：发起预约后 10 分钟内必须邀请至少 1 位同伴，否则预约会被自动取消。所以这个不用改。</div>
+        </div>
+
+        <div class="field">
+          <label>演练模式</label>
+          <div class="switch-line">
+            <label class="switch"><input type="checkbox" id="dryToggle"><span class="slider"></span></label>
+            <span class="hint" id="dryHint">开着时只模拟、不真正下单，适合第一次试跑。</span>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn primary" id="btnSavePrefs">保存设置</button>
+          <span class="muted" id="saveHint" style="align-self:center"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 我的预约 ================= -->
+  <section class="panel" id="panel-orders">
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <h3>📅 我的预约</h3>
+        <button class="btn small" id="btnReloadOrders">刷新</button>
+      </div>
+      <div class="sub">这里显示今天和以后的预约。取消预约要谨慎：一周取消 4 次会被停约 30 天。</div>
+      <div id="orderList"><div class="empty">正在读取…</div></div>
+    </div>
+  </section>
+
+  <!-- ================= 帮助与日志 ================= -->
+  <section class="panel" id="panel-help">
+    <div class="card">
+      <h3>❓ 常见问题</h3>
+      <details class="faq"><summary>电脑要一直开着吗？</summary>
+        <div class="ans">要。自动抢场靠这台电脑上的钉钉登录状态，所以 <b>19:52 之前电脑要保持开机、联网、钉钉开着并登录</b>。抢完就可以关。</div></details>
+      <details class="faq"><summary>提示「连不上学校服务器」怎么办？</summary>
+        <div class="ans">说明没连上校园网。请连接学校 Wi-Fi 或校园网，或者挂学校 VPN；确认能打开 <b>sportmeta.hdu.edu.cn</b> 后再点「重新检查」。</div></details>
+      <details class="faq"><summary>提示「登录过期」怎么办？</summary>
+        <div class="ans">点右上角「重新登录」。程序会自动打开钉钉里的「场馆速约」拿新的登录状态，大约 10 秒。<b>不用</b>手动输密码。</div></details>
+      <details class="faq"><summary>抢到了为什么又被取消？</summary>
+        <div class="ans">学校规定发起后 <b>10 分钟内必须邀请至少 1 位同伴</b>。本程序抢到后会自动邀请，不用你操作；如果好友列表是空的，就需要手动去钉钉里邀请。</div></details>
+      <details class="faq"><summary>为什么显示「白天误启动，已跳过」？</summary>
+        <div class="ans">那是手动点「立即跑一次」时、离放号还很远，程序主动跳过，不会影响晚上的自动任务。</div></details>
+      <details class="faq"><summary>会被学校处罚吗？</summary>
+        <div class="ans">程序只是代替你点页面上的正常预约按钮，不绕过任何规则。但请遵守学校规定：<b>一周爽约 2 次或取消 4 次，会被停约 30 天</b>。抢到又不去，记得提前取消。</div></details>
+      <details class="faq"><summary>怎么取消预约？</summary>
+        <div class="ans">到「我的预约」页，点对应预约右边的「取消」。取消次数会被学校统计，谨慎操作。</div></details>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h3>🛠 日志（出问题时给技术人员看）</h3>
+      <div class="log-toolbar">
+        <select id="selLog"></select>
+        <button class="btn small" id="btnReloadLog">刷新</button>
+        <button class="btn small" id="btnOpenLogDir">打开日志文件夹</button>
+      </div>
+      <pre class="log" id="logBox">（选择日志文件后显示）</pre>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h3>⚠️ 高级操作</h3>
+      <div class="sub">平时不用动。只有在想立即测试时才用。</div>
+      <div class="btn-row">
+        <button class="btn" id="btnRunNow">立即跑一次抢场流程</button>
+      </div>
+      <pre class="log hidden" id="jobBox" style="margin-top:14px"></pre>
+    </div>
+  </section>
+</main>
+
+<div id="toasts"></div>
+<div id="modalMask" class="modal-mask hidden">
+  <div class="modal">
+    <h3 id="modalTitle">确认</h3>
+    <div class="body" id="modalBody"></div>
+    <div class="actions">
+      <button class="btn" id="modalCancel">取消</button>
+      <button class="btn primary" id="modalOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var S = {status:null, setup:null, prefs:null, friends:null, orders:null, logs:[], job:null};
+  var SLOTS = ["08:00","09:00","10:00","11:00","11:40","13:20","14:00","15:00","16:00","17:00","18:00","19:00","20:00"];
+  var tickBase = 0;         // 倒计时基准
+  var timer = null;
+  var busy = {};
+
+  function $(id){ return document.getElementById(id); }
+  function qs(sel, root){ return (root||document).querySelector(sel); }
+  function qsa(sel, root){ return Array.prototype.slice.call((root||document).querySelectorAll(sel)); }
+  function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+
+  function toast(text, kind){
+    var el = document.createElement("div");
+    el.className = "toast " + (kind||"");
+    el.textContent = text;
+    $("toasts").appendChild(el);
+    setTimeout(function(){ el.style.opacity = "0"; el.style.transition = "opacity .25s"; }, 3200);
+    setTimeout(function(){ el.remove(); }, 3600);
+  }
+
+  function apiReady(){
+    return !!(window.pywebview && window.pywebview.api && window.pywebview.api.status);
+  }
+  function waitApi(){
+    return new Promise(function(resolve, reject){
+      var n = 0;
+      (function poll(){
+        if (apiReady()) return resolve();
+        if (++n > 150) return reject(new Error("界面桥接加载失败，请重新打开程序"));
+        setTimeout(poll, 100);
+      })();
+    });
+  }
+  async function call(name){
+    var args = Array.prototype.slice.call(arguments, 1);
+    var api = (window.pywebview||{}).api || {};
+    var fn = api[name];
+    if (typeof fn !== "function") throw new Error("这个功能暂时不可用：" + name);
+    var res = await fn.apply(api, args);
+    if (res && res.ok === false) throw new Error(res.error || "操作失败");
+    if (res && Object.prototype.hasOwnProperty.call(res, "data")) return res.data;
+    return res;
+  }
+
+  function confirmDialog(opts){
+    opts = opts || {};
+    return new Promise(function(resolve){
+      $("modalTitle").textContent = opts.title || "确认";
+      $("modalBody").innerHTML = (opts.body || "").replace(/\n/g, "<br>");
+      var ok = $("modalOk");
+      ok.textContent = opts.okText || "确定";
+      ok.className = "btn " + (opts.danger ? "danger" : "primary");
+      $("modalMask").classList.remove("hidden");
+      function done(v){
+        $("modalMask").classList.add("hidden");
+        ok.onclick = null; $("modalCancel").onclick = null; $("modalMask").onclick = null;
+        resolve(v);
+      }
+      ok.onclick = function(){ done(true); };
+      $("modalCancel").onclick = function(){ done(false); };
+      $("modalMask").onclick = function(e){ if (e.target === $("modalMask")) done(false); };
+    });
+  }
+
+  /* ---------------- 格式化 ---------------- */
+  function fmtLeft(min){
+    if (min == null) return "—";
+    if (min <= 0) return "已过期";
+    var h = Math.floor(min/60), m = Math.round(min%60);
+    if (m === 60){ h += 1; m = 0; }
+    return h > 0 ? (h + " 小时 " + m + " 分钟") : (m + " 分钟");
+  }
+  function fmtDateCn(iso){
+    if (!iso) return "—";
+    var p = iso.split("-");
+    if (p.length !== 3) return iso;
+    var d = new Date(Number(p[0]), Number(p[1])-1, Number(p[2]));
+    var wd = "日一二三四五六"[d.getDay()];
+    return p[0] + "-" + p[1] + "-" + p[2] + "（周" + wd + "）";
+  }
+  function slotText(prefs, target){
+    var slots = (target && target.slots) || [];
+    if (!slots.length) return "有场地就抢（不挑时间）";
+    var start = slots[0];
+    var dur = prefs && prefs.duration === "1h" ? 1 : 2;
+    if (dur >= 2 && slots.length >= 2){
+      var endH = Number(slots[1].split(":")[0]) + 1;
+      return start + " – " + (endH < 10 ? "0" : "") + endH + ":00（2 小时）";
+    }
+    return start + " 起（1 小时）";
+  }
+  function courtText(target){
+    var c = (target && target.courts) || [];
+    return c.length ? c.join("、") : "任意场地";
+  }
+  function friendText(){
+    var p = S.prefs || {};
+    var val = p.companion_value || p.companion_name;
+    if (p.mode === "picked" && val){
+      var f = findFriend(val);
+      return "指定好友：" + (f ? f.nickname : val);
+    }
+    var first = (S.friends && S.friends.friends && S.friends.friends[0]) || null;
+    return first ? ("自动邀请（第一位：" + first.nickname + "）") : "自动邀请好友";
+  }
+  function findFriend(val){
+    var list = (S.friends && S.friends.friends) || [];
+    for (var i=0;i<list.length;i++){
+      if (list[i].nickname === val || list[i].proc_uid === val) return list[i];
+    }
+    return null;
+  }
+  function errShort(text){
+    text = String(text || "");
+    var line = text.split("\n").filter(function(l){ return l.trim(); }).pop() || text;
+    return line.length > 90 ? line.slice(0, 90) + "…" : line;
+  }
+
+  /* ---------------- 渲染：首页 ---------------- */
+  function renderHero(){
+    var st = S.status || {}, t = st.target || {};
+    var p = S.prefs || {};
+    $("heroKicker").textContent = "🎯 今晚要抢的场";
+    $("heroDate").textContent = fmtDateCn(t.date);
+    var meta = [];
+    meta.push('<span class="pill">🕒 ' + esc(slotText(p, t)) + '</span>');
+    meta.push('<span class="pill">🏟 ' + esc(courtText(t)) + '</span>');
+    meta.push('<span class="pill">👥 ' + esc(friendText()) + '</span>');
+    if (t.dry_run){
+      meta.push('<span class="badge-dry">演练模式（不会真下单）</span>');
+    } else {
+      meta.push('<span class="badge-real">● 真抢模式</span>');
+    }
+    $("heroMeta").innerHTML = meta.join("");
+    $("heroNote").textContent = t.dry_run
+      ? "现在是演练模式：只模拟抢场，不会真的下单。确认一切正常后，到「设置」里关掉演练模式。"
+      : "真抢模式：抢到会真的占用你的预约名额。电脑今晚要开着、钉钉要保持登录。";
+    tickBase = Date.now();
+    var rel = t.release_iso ? String(t.release_iso).slice(11,16) : "20:00";
+    $("countdownLabel").textContent = "距 " + rel + " 放号";
+    tick();
+  }
+
+  function tick(){
+    var st = S.status || {}, t = st.target || {};
+    if (t.seconds_left == null){ return; }
+    var left = t.seconds_left - (Date.now() - tickBase)/1000;
+    if (left < 0) left = 0;
+    var h = Math.floor(left/3600), m = Math.floor((left%3600)/60), s = Math.floor(left%60);
+    function two(n){ return (n<10?"0":"")+n; }
+    if (left > 0){
+      $("countdown").textContent = two(h) + ":" + two(m) + ":" + two(s);
+    } else {
+      $("countdown").textContent = "抢场中…";
+      $("countdownLabel").textContent = "放号时间到了，程序正在抢";
+    }
+  }
+
+  function renderLogin(){
+    var tk = (S.status && S.status.token) || {};
+    var chip = $("loginChip");
+    var name = tk.nickname || "未登录";
+    if (!tk.exists){
+      chip.className = "chip bad";
+      chip.innerHTML = '<span class="dot"></span>未登录';
+    } else if ((tk.left_min || 0) <= 0){
+      chip.className = "chip bad";
+      chip.innerHTML = '<span class="dot"></span>登录已过期';
+    } else if ((tk.left_min || 0) < 30){
+      chip.className = "chip warn";
+      chip.innerHTML = '<span class="dot"></span>' + esc(name) + " · 快过期";
+    } else {
+      chip.className = "chip";
+      chip.innerHTML = '<span class="dot"></span>' + esc(name) + " · 已登录";
+    }
+    $("loginName").textContent = tk.nickname || "—";
+    var state = $("loginState"), leftEl = $("loginLeft");
+    if (!tk.exists){ state.textContent = "没有登录信息"; state.className = "v bad"; leftEl.textContent = "—"; return; }
+    if ((tk.left_min || 0) <= 0){ state.textContent = "已过期，请重新登录"; state.className = "v bad"; }
+    else if ((tk.left_min || 0) < 30){ state.textContent = "快过期了，建议重新登录"; state.className = "v warn"; }
+    else { state.textContent = "正常"; state.className = "v ok"; }
+    leftEl.textContent = fmtLeft(tk.left_min);
+    leftEl.className = "v " + ((tk.left_min||0) > 30 ? "ok" : ((tk.left_min||0) > 0 ? "warn" : "bad"));
+  }
+
+  function renderLastNight(){
+    var ln = (S.status && S.status.last_night) || {};
+    var box = $("lastNight");
+    if (!ln || !ln.started_at){
+      box.innerHTML = "还没有自动运行记录。开启「每晚自动抢场」后，每晚 19:52 会自动运行，结果会显示在这里。";
+      return;
+    }
+    var lines = [];
+    lines.push("运行时间：" + String(ln.started_at).replace("T", " ").slice(0, 16));
+    if (ln.error === "too_early"){
+      lines.push('<span class="warn">白天误启动，已自动跳过（不影响今晚）。</span>');
+    } else if (ln.error){
+      lines.push('<span class="bad">出错了：' + esc(errShort(ln.error)) + '</span>');
+    } else if (ln.ok && ln.booked && ln.booked.length){
+      var b = ln.booked[0];
+      var where = b.court ? (" " + b.court) : "";
+      lines.push('<span class="ok">✅ 抢到了：' + esc(fmtDateCn(b.date)) + " " + esc(b.start || "") + "-" + esc(b.end || "") + esc(where) + "</span>");
+      var iv = (ln.invites || []).filter(function(x){ return x.ok; });
+      if (iv.length) lines.push("已邀请同伴：" + esc(iv.map(function(x){ return x.target; }).join("、")));
+      else lines.push('<span class="warn">⚠ 还没确认邀请到同伴，请到钉钉里检查</span>');
+    } else if (ln.ok === false){
+      lines.push("没抢到（可能被抢光了），今晚会自动再试。");
+    } else {
+      lines.push("运行结束。");
+    }
+    box.innerHTML = lines.join("<br>");
+  }
+
+  function renderChecks(){
+    var setup = S.setup || {}, list = setup.checks || [];
+    var box = $("checks");
+    if (!list.length){ box.innerHTML = '<div class="sub">还没有检查结果。</div>'; return; }
+    box.innerHTML = list.map(function(c){
+      var ok = !!c.ok;
+      return '<div class="check ' + (ok?"yes":"no") + '">' +
+        '<div class="ico">' + (ok?"✓":"!") + '</div>' +
+        '<div><div class="t">' + esc(c.title) + '</div><div class="d">' + esc(c.detail) + '</div></div>' +
+      '</div>';
+    }).join("");
+  }
+
+  function renderAuto(){
+    var task = (S.setup && S.setup.task) || {};
+    var on = !!task.installed;
+    var tg = $("autoToggle");
+    tg.checked = on;
+    tg.disabled = !!busy.auto;
+    if (on){
+      $("autoState").innerHTML = '<b class="ok">已开启</b>' +
+        (task.next_run ? ("<br>下次运行：" + esc(task.next_run)) : "");
+      $("autoHint").textContent = "每晚 19:52 自动准备，20:00 准时抢。电脑要开机、联网、钉钉保持登录。";
+    } else {
+      $("autoState").innerHTML = '<b class="warn">还没开启</b>';
+      $("autoHint").textContent = "开启后，只要电脑开着、钉钉登录着，程序每晚自动帮你抢，抢到后自动邀请同伴。";
+    }
+  }
+
+  /* ---------------- 渲染：设置 ---------------- */
+  function renderSettings(){
+    var p = S.prefs || {};
+    var sel = $("selStart");
+    var opts = ['<option value="any">不挑时间，有场就抢</option>'];
+    SLOTS.forEach(function(s){
+      opts.push('<option value="' + s + '">' + s + ' 起</option>');
+    });
+    sel.innerHTML = opts.join("");
+    sel.value = p.start || "any";
+
+    qsa('input[name=duration]').forEach(function(r){ r.checked = (r.value === (p.duration || "2h")); });
+    qsa('input[name=companion]').forEach(function(r){ r.checked = (r.value === (p.mode || "auto")); });
+    markRadios();
+
+    var fs = $("selFriend");
+    var friends = (S.friends && S.friends.friends) || [];
+    var pv = p.companion_value || p.companion_name || "";
+    var opts = friends.map(function(f){
+      return '<option value="' + esc(f.proc_uid) + '">' + esc(f.nickname) + (f.past ? '（之前一起打过）' : '') + '</option>';
+    });
+    if (pv && !findFriend(pv)){
+      opts.unshift('<option value="' + esc(pv) + '">当前指定的好友</option>');
+    }
+    fs.innerHTML = opts.length ? opts.join("") : '<option value="">（读不到好友列表，先用自动邀请）</option>';
+    var cur = findFriend(pv);
+    if (cur) fs.value = cur.proc_uid;
+    else if (pv) fs.value = pv;
+    fs.classList.toggle("hidden", (p.mode || "auto") !== "picked");
+    $("dryToggle").checked = !!p.dry_run;
+    updateDryHint();
+  }
+
+  function markRadios(){
+    qsa(".radio").forEach(function(lbl){
+      var inp = qs("input", lbl);
+      lbl.classList.toggle("sel", !!(inp && inp.checked));
+    });
+  }
+  function updateDryHint(){
+    var on = $("dryToggle").checked;
+    $("dryHint").textContent = on
+      ? "开着：只模拟抢场、不真正下单，适合第一次试跑。"
+      : "关着：真的抢场，抢到会占用你的预约名额。确认能跑通后再关。";
+  }
+
+  /* ---------------- 渲染：预约 ---------------- */
+  function renderOrders(){
+    var box = $("orderList");
+    var rows = (S.orders && S.orders.orders) || [];
+    if (!rows.length){
+      box.innerHTML = '<div class="empty">目前没有今天或以后的预约。</div>';
+      return;
+    }
+    box.innerHTML = rows.map(function(o){
+      var tags = [];
+      if (o.with_friends) tags.push('<span class="tag">已邀请同伴</span>');
+      if (o.verified) tags.push('<span class="tag gray">已核销</span>');
+      return '<div class="order">' +
+        '<div><div class="date">' + esc(fmtDateCn(o.date)) + '</div>' +
+        '<div class="time">' + esc(o.start) + " – " + esc(o.end) + '</div>' +
+        '<div class="meta">' + esc(o.venue || "") + " " + esc(o.court || "") + tags.join("") + '</div></div>' +
+        '<button class="btn danger small" data-cancel="' + esc(o.order_num) + '" data-label="' + esc(fmtDateCn(o.date) + " " + o.start + "-" + o.end) + '">取消预约</button>' +
+      '</div>';
+    }).join("");
+    qsa("[data-cancel]", box).forEach(function(btn){
+      btn.addEventListener("click", function(){ doCancel(btn.getAttribute("data-cancel"), btn.getAttribute("data-label")); });
+    });
+  }
+
+  async function doCancel(orderNum, label){
+    var ok = await confirmDialog({
+      title: "取消这个预约？",
+      body: "预约：" + label + "\n\n注意：学校规定一周取消 4 次会被停约 30 天。确定要取消吗？",
+      okText: "确定取消",
+      danger: true,
+    });
+    if (!ok) return;
+    try{
+      var res = await call("cancel_order", orderNum);
+      if (res && res.ok === false) throw new Error(res.message || "取消失败");
+      toast("已取消", "ok");
+      await loadOrders();
+      await loadStatus();
+    }catch(e){ toast(e.message, "err"); }
+  }
+
+  /* ---------------- 数据加载 ---------------- */
+  async function loadStatus(){
+    S.status = await call("status");
+    renderHero(); renderLogin(); renderLastNight();
+  }
+  async function loadSetup(){
+    try{
+      S.setup = await call("setup");
+      renderChecks(); renderAuto();
+    }catch(e){ /* 首页检查失败不打扰 */ }
+  }
+  async function loadPrefs(){
+    S.prefs = await call("prefs");
+    renderSettings();
+  }
+  async function loadFriends(){
+    try{
+      S.friends = await call("friends");
+      renderHero();
+      if (S.prefs) renderSettings();
+    }catch(e){ /* 无历史订单时可能为空 */ }
+  }
+  async function loadOrders(){
+    try{
+      S.orders = await call("orders");
+      renderOrders();
+    }catch(e){
+      $("orderList").innerHTML = '<div class="empty bad">读取失败：' + esc(e.message) + '</div>';
+    }
+  }
+  async function loadLogs(){
+    try{
+      var files = await call("log_files") || [];
+      S.logs = files;
+      var sel = $("selLog");
+      var keep = sel.value;
+      sel.innerHTML = files.map(function(f){
+        return '<option value="' + esc(f.name) + '">' + esc(f.name) + "（" + esc(f.mtime) + "）</option>";
+      }).join("");
+      if (!files.length){ sel.innerHTML = '<option value="">（还没有日志）</option>'; $("logBox").textContent = "（还没有日志，今晚自动运行后就会有）"; return; }
+      if (keep) sel.value = keep;
+      await showLog(sel.value);
+    }catch(e){ toast(e.message, "err"); }
+  }
+  async function showLog(name){
+    if (!name) return;
+    try{
+      var data = await call("read_log", name, 400);
+      $("logBox").textContent = (data.lines || []).join("\n") || "（空文件）";
+      $("logBox").scrollTop = $("logBox").scrollHeight;
+    }catch(e){ $("logBox").textContent = "读取失败：" + e.message; }
+  }
+
+  /* ---------------- 动作 ---------------- */
+  async function relogin(){
+    if (busy.relogin) return;
+    if (S.status && S.status.token && (S.status.token.left_min || 0) > 30){
+      var go = await confirmDialog({
+        title: "现在重新登录？",
+        body: "你的登录状态还剩 " + fmtLeft(S.status.token.left_min) + "，其实不用刷新。\n\n重新登录会自动打开钉钉的「场馆速约」页面，大约 10 秒，期间不要关钉钉。",
+        okText: "重新登录",
+      });
+      if (!go) return;
+    }
+    busy.relogin = true;
+    $("btnRelogin").disabled = true; $("btnRelogin2").disabled = true;
+    toast("正在打开钉钉刷新登录，请稍等 10 秒…");
+    try{
+      var job = await runJob("refresh_token", {});
+      if (job.state === "error") throw new Error(job.error || "重新登录失败");
+      var res = job.result || {};
+      if (res.ok === false) throw new Error((res.log || []).slice(-1)[0] || "重新登录失败");
+      toast("登录已刷新", "ok");
+      await loadStatus();
+      await loadSetup();
+    }catch(e){
+      toast(e.message, "err");
+    }finally{
+      busy.relogin = false;
+      $("btnRelogin").disabled = false; $("btnRelogin2").disabled = false;
+    }
+  }
+
+  async function toggleAuto(){
+    if (busy.auto) return;
+    var tg = $("autoToggle");
+    var want = !!tg.checked;
+    var nowInstalled = !!((S.setup && S.setup.task) || {}).installed;
+    if (want === nowInstalled) return;
+    if (!want){
+      var go = await confirmDialog({
+        title: "关闭每晚自动抢场？",
+        body: "关闭后，今晚不会自动抢场；下次想用再来打开。",
+        okText: "关闭",
+        danger: true,
+      });
+      if (!go){ tg.checked = true; return; }
+    }
+    busy.auto = true;
+    tg.disabled = true;
+    toast(want ? "正在开启…" : "正在关闭…");
+    try{
+      var data = want ? await call("task_install", "19:52") : await call("task_uninstall");
+      if (data && data.ok === false) throw new Error(data.error || "设置失败");
+      toast(want ? "已开启每晚自动抢场" : "已关闭每晚自动抢场", "ok");
+    }catch(e){
+      toast(e.message, "err");
+    }finally{
+      busy.auto = false;
+      await loadSetup();
+      tg.disabled = false;
+    }
+  }
+
+  async function savePrefs(){
+    var start = $("selStart").value;
+    var duration = (qs('input[name=duration]:checked') || {}).value || "2h";
+    var mode = (qs('input[name=companion]:checked') || {}).value || "auto";
+    var payload = {
+      start: start,
+      duration: duration,
+      mode: mode,
+      dry_run: $("dryToggle").checked,
+    };
+    if (mode === "picked"){
+      var name = $("selFriend").value;
+      if (!name){ toast("请选择要邀请的好友", "err"); return; }
+      payload.companion_name = name;
+    }
+    var btn = $("btnSavePrefs");
+    btn.disabled = true;
+    try{
+      await call("save_prefs", payload);
+      toast("设置已保存", "ok");
+      $("saveHint").textContent = "已保存";
+      await loadPrefs();
+      await loadStatus();
+      await loadSetup();
+    }catch(e){
+      toast(e.message, "err");
+    }finally{
+      btn.disabled = false;
+      setTimeout(function(){ $("saveHint").textContent = ""; }, 4000);
+    }
+  }
+
+  async function runJob(kind, args){
+    var started = await call("start_job", kind, args || {});
+    var id = (started && started.job_id) ? started.job_id : started;
+    var job = null;
+    for (var i=0;i<1200;i++){
+      job = await call("job_status", id);
+      S.job = job;
+      if (job.state !== "running") return job;
+      await sleep(500);
+    }
+    throw new Error("任务超时，请到「日志」查看进度");
+  }
+
+  async function runNow(){
+    var dry = !!((S.status && S.status.target) || {}).dry_run;
+    var ok = await confirmDialog({
+      title: "立即跑一次抢场流程？",
+      body: "会按当前设置走一遍完整流程：检查登录 → 等放号 → 抢场 → 邀请同伴。\n\n当前是" + (dry ? "演练模式（不会真下单）" : "真抢模式（会真的下单）") + "。\n\n如果离 20:00 还很远，程序会自己跳过（显示「白天误启动」）。",
+      okText: "开始",
+    });
+    if (!ok) return;
+    var box = $("jobBox");
+    box.classList.remove("hidden");
+    box.textContent = "正在启动…";
+    try{
+      var job = await runJob("run_now", {});
+      box.textContent = (job.log || []).concat(job.error ? ["", "错误：" + job.error] : []).join("\n");
+      box.scrollTop = box.scrollHeight;
+      if (job.state === "error") throw new Error(job.error || "运行失败");
+      toast("运行结束，详情看下方日志", "ok");
+      await loadStatus();
+    }catch(e){
+      toast(e.message, "err");
+    }
+  }
+
+  /* ---------------- 页签 ---------------- */
+  function switchTab(name){
+    qsa(".tab").forEach(function(t){ t.classList.toggle("active", t.getAttribute("data-tab") === name); });
+    qsa(".panel").forEach(function(p){ p.classList.toggle("active", p.id === "panel-" + name); });
+    if (name === "orders") loadOrders();
+    if (name === "help") loadLogs();
+    if (name === "settings" && !S.friends) loadFriends();
+  }
+
+  function bind(){
+    qsa(".tab").forEach(function(t){
+      t.addEventListener("click", function(){ switchTab(t.getAttribute("data-tab")); });
+    });
+    $("btnRelogin").addEventListener("click", relogin);
+    $("btnRelogin2").addEventListener("click", relogin);
+    $("autoToggle").addEventListener("change", toggleAuto);
+    $("btnRecheck").addEventListener("click", async function(){
+      toast("正在检查…");
+      await loadSetup();
+      toast("检查完成", "ok");
+    });
+    $("btnSavePrefs").addEventListener("click", savePrefs);
+    $("dryToggle").addEventListener("change", updateDryHint);
+    qsa('input[name=companion]').forEach(function(r){
+      r.addEventListener("change", function(){
+        markRadios();
+        $("selFriend").classList.toggle("hidden", r.value !== "picked" || !r.checked);
+      });
+    });
+    qsa('input[name=duration]').forEach(function(r){ r.addEventListener("change", markRadios); });
+    $("btnReloadOrders").addEventListener("click", loadOrders);
+    $("btnReloadLog").addEventListener("click", loadLogs);
+    $("btnOpenLogDir").addEventListener("click", async function(){
+      try{ await call("open_folder", "logs"); }catch(e){ toast(e.message, "err"); }
+    });
+    $("selLog").addEventListener("change", function(){ showLog($("selLog").value); });
+    $("btnRunNow").addEventListener("click", runNow);
+  }
+
+  async function boot(){
+    bind();
+    try{ await waitApi(); }
+    catch(e){ toast(e.message, "err"); return; }
+    try{ await loadStatus(); } catch(e){ toast(e.message, "err"); }
+    loadSetup();
+    loadPrefs();
+    loadFriends();
+    loadOrders();
+    timer = setInterval(tick, 1000);
+    setInterval(function(){ loadStatus().catch(function(){}); }, 30000);
+    setInterval(function(){ loadSetup().catch(function(){}); }, 60000);
+  }
+
+  window.__errs = window.__errs || [];
+  window.addEventListener("error", function(e){ window.__errs.push(String(e.message||e)); });
+  window.addEventListener("unhandledrejection", function(e){ window.__errs.push(String((e.reason&&e.reason.message)||e.reason)); });
+  document.addEventListener("DOMContentLoaded", boot);
+})();
+</script>
+</body>
+</html>

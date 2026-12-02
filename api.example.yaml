@@ -1,0 +1,48 @@
+# 真实接口描述。抓包后运行 "python -m src.cli har2api --har x.har --out api.yaml" 自动生成，
+# 也可以照这个模板手填。机制：booking.py 只认 CourtOption，本文件负责把 HTTP 映射成 CourtOption。
+
+base_url: "https://example.hdu.edu.cn"   # TODO 抓包得到的域名
+headers:
+  "Content-Type": "application/json"
+  # 需要钉钉免登 token 时可加： "x-dingtalk-token": "{{token}}"
+
+# ---------- 查询可约 ----------
+list:
+  path: "/api/venue/slots"     # TODO 查询接口路径
+  method: "GET"
+  query:                       # 也可以把 date 放 body 里，改用 json: 段
+    date: "{{date}}"           # booking 会注入 2026-12-03
+  success: ""                  # 留空 = HTTP 2xx 即算成功
+
+# ---------- 返回解析 ----------
+parse:
+  items: "data"                # TODO 可约列表路径（如 data.list）
+  court_id: "courtId"          # TODO 场地 ID，下单用
+  court_name: "courtName"      # TODO 场地名，用于匹配 target.courts
+  slots: "slots"               # TODO 时段嵌套层；如果返回是扁平行就删掉这行
+  slot_id: "id"                # TODO 时段 ID
+  start: "begin"               # TODO 开始时间，支持 "18:00" / "2026-12-03 18:00:00"
+  end: "end"                   # TODO 结束时间
+  left: "left"                 # TODO 余量；没有就删掉
+
+# ---------- 提交预约 ----------
+book:
+  path: "/api/venue/book"      # TODO 下单接口路径
+  method: "POST"
+  json:
+    courtId: "{{court_id}}"
+    slotId: "{{slot_id}}"
+    date: "{{date}}"
+    # 可能还需要指定同伴、运动类型等，按抓包补
+  success: "success"           # TODO 成功判定路径，值为真即成功
+  order_id: "data.orderId"     # TODO 订单号路径，没有就删掉
+
+# ---------- 邀请同伴（可选，规则要求 10 分钟内至少 1 人） ----------
+# 抓包时在应用里「邀请好友」点一次，把请求补进来
+invite: {}
+# invite:
+#   path: "/api/venue/invite"
+#   method: "POST"
+#   json:
+#     orderId: "{{order_id}}"
+#     invitee: "{{companion}}"
