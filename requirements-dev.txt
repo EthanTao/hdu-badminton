@@ -1,2 +1,5 @@
 -r requirements.txt
 pytest>=8.0
+
+# 可选：tools/mobile_token.py 二维码（缺失时自动降级为文本）
+segno>=1.6

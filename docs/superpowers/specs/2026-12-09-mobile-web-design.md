@@ -41,7 +41,7 @@
 ## 5. 约束（硬条件）
 
 - C1 token 只能电脑钉钉 PC 抓取（`tools/refresh_token.py`，重开微应用标签页触发 dingtalk_login），JWT TTL 实测 5.00h，exp 在 payload → **建议 18:00 后产 token**，太早会在 20:00 前过期。
-- C2 跨域：已实测 `POST /client/post_server_time` 带 `Origin: null` 与 `Origin: file://` 均回显 Access-Control-Allow-Origin 且 allow-credentials: true。**但 OPTIONS 预检尚未记录**（Access-Control-Request-Headers: authorization,content-type 与 Access-Control-Max-Age）→ P1 必须先补测并记录 header；注意每个带 Authorization 的 POST 都要预检，无 max-age 时每请求多一次 RTT，10s 窗口内有效尝试数会低于 Python（无预检）。
+- C2 跨域：已实测 POST 与 OPTIONS 预检均通过。POST 带 `Origin: null` / `Origin: file://` 回显 Access-Control-Allow-Origin 且 allow-credentials: true；OPTIONS 预检（`Origin: http://192.168.x.x:8787`、`null`、`file://` 三种）返回 200，回显 ACAO，`Access-Control-Allow-Headers` 含 `authorization,content-type`，`Access-Control-Allow-Methods` 含 `POST,OPTIONS`，`Access-Control-Max-Age: 86400`（Chromium 单次预检缓存上限 2h，故 18:00 产 token 后到 20:00 之间最多只需一次预检）→ 10s 窗口内有效尝试数与 Python 基本一致，跨域不构成风险（实测脚本见交付说明）。
 - C3 手机 20:00 必须在校园网（sportmeta.hdu.edu.cn → 192.168.101.252 校内地址，4G/校外不可达）。
 - C4 后台节流：页面必须前台、不锁屏。Wake Lock 只在 secure context 可用——`file://` 在 Chromium 视为 potentially trustworthy（可能可用），`http://192.168.x.x` 不是；「静音循环 video 防锁屏」无稳定保证。P1 先做 10 分钟真机探测页，不通过则 P2 前改方案。
 - C5 放号 20:00（服务器时间），目标日期 = 放号日 + 2。放号前 poll_early_ms=3000 期间的 400「预约日期超过限制」是**预期结果**，不是异常，不得因此停止。
@@ -150,7 +150,7 @@ Windows 防火墙需放行 8787/TCP 入站，否则手机连不上。
 |---|---|
 | 华为浏览器后台/锁屏冻结定时器 | P1 先做 10 分钟真机探测页（`navigator.wakeLock` 可用性 + 请求结果 + 系统屏幕超时指引）；不可用则 P2 前改方案；至少保证倒计时可见 |
 | 局域网扫不到电脑（AP 隔离/防火墙） | 备路径 --plain + 粘贴；防火墙放行 8787/TCP |
-| file:// 下 fetch 被拦 / 预检失败 | 服务器端已确认回 `Origin: null`；P1 补测 OPTIONS 并记录；失败则只走局域网路径 |
+| file:// 下 fetch 被拦 / 预检失败 | **已实测通过**：OPTIONS 200，`Origin: null` / `file://` / `http://192.168.x.x:8787` 均回显 ACAO，allow-headers 含 authorization，max-age 86400；file:// 与局域网两条路径都可行 |
 | 二维码扫不出 | --plain 兜底：PNG/文本/文件粘贴；注意 --serve 的 URL 比裸 payload **更长**，扫码失败时优先裸 payload |
 | 时间误差 | 服务器对时 + 开抢前补测 + 只在 release 后打；放号前 400 视为正常 |
 | 频率过高 | 间隔 ≥150ms、窗口 ≤10s、每轮 ≤8 候选，与 Python 一致；注意预检可能使实际速率下降 |
@@ -158,7 +158,7 @@ Windows 防火墙需放行 8787/TCP 入站，否则手机连不上。
 ## 10. 分阶段与验收
 
 - P0 本文档 → 用户批准
-- P1 页面骨架 + token 导入 + 自检 + 对时 + 倒计时 + 预检/Wake Lock 两项实测
+- P1 页面骨架 + token 导入 + 自检 + 对时 + 倒计时 + 跨域预检实测（已完成：OPTIONS 200/max-age 86400）+ Wake Lock 真机实测（待用户）
 - P2 下单/邀请引擎 + 安全开关 + Node 单测
 - P3 电脑端 token 工具（默认局域网、--plain 兜底）
 - P4 真机联调（局域网可达性、file://、锁屏行为）

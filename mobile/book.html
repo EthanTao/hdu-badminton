@@ -1,0 +1,1094 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>杭电羽毛球 · 手机抢场</title>
+<style>
+
+  :root { --bg:#0d1015; --card:#151a21; --line:#242c37; --fg:#e9eef6; --muted:#8f9cb0; --ok:#35d07f; --warn:#ffc53d; --err:#ff6b6b; --accent:#4c9aff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; padding:0; background:var(--bg); color:var(--fg); }
+  body { font:16px/1.6 -apple-system,"HarmonyOS Sans","PingFang SC","Microsoft YaHei",sans-serif; padding:12px 12px 48px; max-width:640px; margin:0 auto; }
+  h1 { font-size:19px; margin:6px 0 2px; letter-spacing:.5px; }
+  h2 { font-size:15px; margin:0 0 10px; color:var(--muted); font-weight:600; }
+  .top { padding:2px 2px 10px; }
+  .status { margin-top:6px; font-size:14px; color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin:12px 0; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:15px; }
+  .kv .k { color:var(--muted); }
+  .kv .v { text-align:right; word-break:break-all; }
+  .warnline { margin-top:10px; padding:9px 11px; border-radius:10px; background:#3a2c05; border:1px solid #6b5209; color:var(--warn); font-size:14px; }
+  .errline { margin-top:10px; padding:9px 11px; border-radius:10px; background:#3a1414; border:1px solid #6b2020; color:var(--err); font-size:14px; }
+  .okline { margin-top:10px; padding:9px 11px; border-radius:10px; background:#0f2f20; border:1px solid #1d5c3c; color:var(--ok); font-size:14px; }
+  .token-box { background:#0f1319; border:1px dashed var(--line); border-radius:10px; padding:10px; font-size:14px; color:var(--muted); word-break:break-all; }
+  textarea, input[type="text"] { width:100%; margin-top:10px; background:#0f1319; color:var(--fg); border:1px solid var(--line); border-radius:10px; padding:10px; font:15px/1.5 inherit; }
+  .confirm { margin-top:8px; }
+  .row { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; align-items:center; }
+  .btn { flex:1 1 120px; min-height:46px; border-radius:11px; border:1px solid var(--line); background:#1d242e; color:var(--fg); font-size:16px; font-weight:600; }
+  .btn:disabled { opacity:.45; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#04121f; }
+  .btn.danger { background:#3a1414; border-color:#6b2020; color:var(--err); }
+  .btn.ghost { background:transparent; }
+  .btn.small { min-height:40px; font-size:15px; flex:0 0 auto; padding:0 16px; }
+  .chk { display:flex; gap:9px; align-items:center; font-size:15px; margin-top:10px; color:var(--fg); }
+  .chk input { width:20px; height:20px; accent-color:var(--accent); }
+  .hint { margin:10px 0 0; font-size:13px; color:var(--muted); line-height:1.5; }
+  .log { height:210px; overflow:auto; background:#0b0f14; border:1px solid var(--line); border-radius:10px; padding:10px; font:13px/1.55 ui-monospace,Consolas,monospace; }
+  .log div { margin-bottom:3px; word-break:break-all; white-space:pre-wrap; }
+  .log .info { color:#b9c6d9; }
+  .log .warn { color:var(--warn); }
+  .log .error { color:var(--err); }
+  .log .ok { color:var(--ok); }
+  .result { font-size:15px; }
+  .result .big { font-size:19px; font-weight:700; margin-bottom:8px; }
+  .result .row2 { display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px dashed var(--line); }
+  .result .row2:last-child { border-bottom:0; }
+  .result .k { color:var(--muted); }
+
+</style>
+</head>
+<body>
+
+<div id="app">
+  <header class="top">
+    <h1>杭电羽毛球 · 手机抢场</h1>
+    <div id="statusBar" class="status">初始化…</div>
+  </header>
+
+  <section class="card">
+    <h2>1 · 抢场凭证（token）</h2>
+    <div id="tokenBox" class="token-box">尚未导入。电脑上跑 python tools/mobile_token.py，手机扫码即可自动带入；也可把 payload 粘贴到下面。</div>
+    <textarea id="tokenInput" rows="3" placeholder="粘贴 payload（形如 eyJ2IjoxLCJ0b2tlbiI6..." autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <div class="row">
+      <button id="btnImport" class="btn">导入凭证</button>
+      <button id="btnCheck" class="btn ghost">自检（只读）</button>
+    </div>
+    <p class="hint">凭证只留在本页内存和本标签页的临时存储里，不上传第三方、不写剪贴板；过期只能回电脑重产。</p>
+  </section>
+
+  <section class="card">
+    <h2>2 · 目标与倒计时</h2>
+    <div id="targetInfo" class="kv"><div class="k">状态</div><div class="v">等待对时…</div></div>
+    <label class="chk"><input type="checkbox" id="dryRunBox" checked> 演练模式（不会真正下单）</label>
+    <label class="chk"><input type="checkbox" id="realConfirmBox"> 我确认这是真实抢场</label>
+    <input id="realConfirmText" class="confirm" type="text" placeholder="真实抢场请在这里输入：抢" autocomplete="off" spellcheck="false">
+    <div class="row">
+      <button id="btnArm" class="btn primary">开抢</button>
+      <button id="btnStop" class="btn danger" disabled>停止</button>
+    </div>
+    <p class="hint">到 20:00（服务器时间）自动执行；最多 1 单、每单最多 2 个连续时段；下单成功后立刻邀请同伴，10 分钟内未邀请会被系统自动取消。</p>
+  </section>
+
+  <section class="card">
+    <h2>3 · 运行日志</h2>
+    <div id="logPanel" class="log"></div>
+  </section>
+
+  <section class="card">
+    <h2>4 · 结果</h2>
+    <div id="resultCard" class="result">还没有执行。</div>
+  </section>
+</div>
+
+<script>
+/*@engine:start*/
+"use strict";
+/**
+ * 杭电「场馆速约」手机端纯逻辑引擎。
+ * 本块不引用 DOM / window / fetch，Node 测试从 book.html 抽取后直接求值。
+ * 所有时间统一用毫秒；date 字符串一律 UTC+8 日历日。
+ */
+const HduEngine = (() => {
+  const TZ_OFFSET_MS = 8 * 3600 * 1000;
+  const MINUS = 60 * 1000;
+  const TOKEN_SAFETY_MS = 15 * MINUS;
+
+  function pad2(n) { return String(n).padStart(2, "0"); }
+  function errText(e) { return String((e && (e.message || e.status)) || e || "未知错误"); }
+  function is401(e) { return !!e && (e.status === 401 || e.statusCode === 401 || e.code === 401); }
+  function isAbort(e) { return !!e && e.aborted === true; }
+
+  // ---------- token payload（base64url，无 padding，UTF-8 JSON） ----------
+  function encodePayload(obj) {
+    const bytes = new TextEncoder().encode(JSON.stringify(obj));
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function decodePayload(str) {
+    try {
+      const s = String(str || "").trim();
+      if (!s) return { ok: false, error: "payload 为空" };
+      const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      const payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      return { ok: true, payload };
+    } catch (e) {
+      return { ok: false, error: "payload 解析失败：" + errText(e) };
+    }
+  }
+
+  function validatePayload(p) {
+    if (!p || typeof p !== "object") return { ok: false, error: "payload 不是对象" };
+    if (p.v !== 1) return { ok: false, error: "payload 版本不支持（v=" + p.v + "）" };
+    if (typeof p.token !== "string" || p.token.split(".").length !== 3) return { ok: false, error: "token 格式不对" };
+    if (typeof p.openid !== "string" || !p.openid) return { ok: false, error: "缺少 openid" };
+    if (!Number.isFinite(p.exp) || p.exp <= 0) return { ok: false, error: "缺少 exp" };
+    return { ok: true };
+  }
+
+  // ---------- 对时 ----------
+  function serverOffsetMs(samples) {
+    if (!Array.isArray(samples) || !samples.length) return 0;
+    let best = null;
+    for (const s of samples) {
+      if (!s || !Number.isFinite(s.server)) continue;
+      const delay = s.t1 - s.t0;
+      if (best === null || delay < best.delay) best = { delay, est: s.server - (s.t0 + s.t1) / 2 };
+    }
+    return best === null ? 0 : best.est;
+  }
+
+  // ---------- 放号时刻与目标日期 ----------
+  function resolveRelease(nowServerMs, releaseHHMM, dayOffset) {
+    const parts = String(releaseHHMM || "20:00").split(":");
+    const hh = Number(parts[0]) || 0;
+    const mm = Number(parts[1]) || 0;
+    const wallNow = nowServerMs + TZ_OFFSET_MS;
+    const d = new Date(wallNow);
+    let relWall = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hh, mm, 0, 0);
+    if (relWall <= wallNow) relWall += 24 * 3600 * 1000;
+    const releaseMs = relWall - TZ_OFFSET_MS;
+    const target = new Date(relWall + (dayOffset == null ? 2 : dayOffset) * 24 * 3600 * 1000);
+    return {
+      releaseMs,
+      dateStr: target.getUTCFullYear() + "-" + pad2(target.getUTCMonth() + 1) + "-" + pad2(target.getUTCDate()),
+    };
+  }
+
+  function tokenUsable(payload, nowServerMs, releaseMs) {
+    if (!payload || !Number.isFinite(payload.exp)) return false;
+    return payload.exp * 1000 > releaseMs + TOKEN_SAFETY_MS;
+  }
+
+  // ---------- 开放时段与候选 ----------
+  function openMask(nIv, rest, oci, book) {
+    const R = new Set(rest || []), O = new Set(oci || []), B = new Set(book || []);
+    const n = Math.max(Number(nIv) || 0, 0);
+    const out = new Array(n);
+    for (let i = 0; i < n; i += 1) out[i] = (R.has(i) === O.has(i)) && !B.has(i);
+    return out;
+  }
+
+  function splitRuns(mask) {
+    const runs = [];
+    (mask || []).forEach((on, i) => {
+      if (!on) return;
+      const last = runs[runs.length - 1];
+      if (last && last.indices[last.indices.length - 1] === i - 1) last.indices.push(i);
+      else runs.push({ startIdx: i, indices: [i] });
+    });
+    return runs;
+  }
+
+  function minuteOf(hhmm) {
+    const p = String(hhmm || "0:0").split(":");
+    return (Number(p[0]) || 0) * 60 + (Number(p[1]) || 0);
+  }
+
+  function buildCandidates(opts) {
+    const times = opts.times || [];
+    const basePrice = Number(opts.basePrice) || 0;
+    const siteId = Number(opts.siteId);
+    const maxSpan = Number(opts.maxSpan);
+    const nIv = Math.max(times.length - 1, 0);
+    const mask = openMask(nIv, opts.rest, opts.oci, opts.book);
+    const out = [];
+    for (const run of splitRuns(mask)) {
+      for (let pos = 0; pos < run.indices.length; pos += 1) {
+        const span = maxSpan <= 0 ? run.indices.length - pos : Math.min(maxSpan, run.indices.length - pos);
+        const idxs = run.indices.slice(pos, pos + span);
+        const start_i = idxs[0];
+        const end_i = idxs[idxs.length - 1];
+        const start = times[start_i];
+        const end = times[end_i + 1];
+        const hours = Math.max(minuteOf(end) - minuteOf(start), 0) / 60;
+        out.push({
+          siteId,
+          courtName: siteId + "号场",
+          indices: idxs,
+          start,
+          end,
+          price: Math.round(basePrice * hours * 100) / 100,
+          left: 1,
+        });
+      }
+    }
+    return out;
+  }
+
+  function rankCandidates(cands, cfg) {
+    const wantCourts = ((cfg && cfg.courts) || []).map((s) => String(s).trim()).filter(Boolean);
+    const wantSlots = ((cfg && cfg.slots) || []).map((s) => String(s).trim()).filter(Boolean);
+    const picked = [];
+    for (const c of cands || []) {
+      if (c.left != null && c.left <= 0) continue;
+      if (wantCourts.length && wantCourts.indexOf(c.courtName) < 0) continue;
+      if (wantSlots.length && wantSlots.indexOf(c.start) < 0) continue;
+      picked.push({
+        c,
+        slotRank: wantSlots.length ? wantSlots.indexOf(c.start) : 0,
+        courtRank: wantCourts.length ? wantCourts.indexOf(c.courtName) : 0,
+      });
+    }
+    picked.sort((a, b) => {
+      if (a.slotRank !== b.slotRank) return a.slotRank - b.slotRank;
+      if (a.courtRank !== b.courtRank) return a.courtRank - b.courtRank;
+      if (a.c.courtName !== b.c.courtName) return a.c.courtName < b.c.courtName ? -1 : 1;
+      if (a.c.start !== b.c.start) return a.c.start < b.c.start ? -1 : 1;
+      return 0;
+    });
+    return picked.map((p) => p.c);
+  }
+
+  function makeOrderData(opts) {
+    const p = opts.payload || {};
+    const cand = opts.cand;
+    return {
+      openid: p.openid,
+      nickname: p.nickname || "",
+      phone: p.phone || "",
+      date: opts.dateStr,
+      venue_name: opts.venueName,
+      venue_type: opts.venueType,
+      site_id: Number(opts.siteId),
+      total_price: cand.price,
+      time_list: cand.indices.slice(),
+      start_time: cand.start,
+      end_time: cand.end,
+    };
+  }
+
+  // ---------- 响应判定（逐字对齐 src/adapters/hdu_real.py） ----------
+  function bodyMsg(body) {
+    const m = body && (body.message || body.msg || body.error);
+    return m == null ? "" : String(m);
+  }
+
+  function ints(v) {
+    return (Array.isArray(v) ? v : []).map((x) => Number(x)).filter((x) => Number.isFinite(x));
+  }
+
+  function groupIndices(idxs) {
+    return splitRuns(ints(idxs).map(() => true)).length ? [] : [];
+  }
+
+  function splitContinuous(idxs) {
+    const sorted = ints(idxs).slice().sort((a, b) => a - b);
+    const out = [];
+    for (const i of sorted) {
+      const last = out[out.length - 1];
+      if (last && i === last[last.length - 1] + 1) last.push(i);
+      else out.push([i]);
+    }
+    return out;
+  }
+
+  function bookVerdict(httpStatus, body) {
+    const b = body || {};
+    if (httpStatus === 201) return { kind: "fail", message: "预约校验未通过：" + (bodyMsg(b) || "预约失败") };
+    if (httpStatus !== 200) {
+      const text = bodyMsg(b) || JSON.stringify(b).slice(0, 200);
+      if (httpStatus === 400 && (text.indexOf("超过限制") >= 0 || (text.indexOf("超过") >= 0 && text.indexOf("日期") >= 0))) {
+        return { kind: "date_not_open", message: "放号未开始：" + text };
+      }
+      return { kind: "fail", message: "预约校验失败 HTTP " + httpStatus + "：" + text };
+    }
+    const conflict = ints(b.conflict_times);
+    const available = ints(b.available_times);
+    if (available.length) return { kind: "proceed", groups: splitContinuous(available) };
+    if (conflict.length) return { kind: "fail", message: "目标时段已被占：conflict=" + JSON.stringify(conflict) };
+    return { kind: "proceed", groups: null };
+  }
+
+  function creatOrderOk(httpStatus, body) {
+    const b = body || {};
+    const detail = b.data && typeof b.data === "object" ? b.data : {};
+    const orderId = detail.order_num || detail.orderNum || b.order_num || null;
+    const msg = bodyMsg(b);
+    const ok = httpStatus === 200 && (Object.keys(detail).length > 0 || !!orderId || !msg);
+    return { ok, orderId: orderId ? String(orderId) : null };
+  }
+
+  function inviteOk(httpStatus, body) {
+    const b = body || {};
+    return httpStatus === 200 && !bodyMsg(b) && b.status !== -1;
+  }
+
+  function nextDelayMs(intervalMs, rng) {
+    const r = typeof rng === "function" ? rng() : Math.random();
+    return Math.round(intervalMs * (0.85 + 0.3 * r));
+  }
+
+  // ---------- 调度循环（对齐 src/booking.py watch） ----------
+  async function runWatch(args) {
+    const cfg = args.cfg || {};
+    const adapter = args.adapter;
+    const clock = args.clock;
+    const rng = typeof cfg.rng === "function" ? cfg.rng : Math.random;
+    const log = (level, msg) => { try { if (adapter.onLog) adapter.onLog(level, msg); } catch (e) { /* 忽略日志异常 */ } };
+    const empty = (reason) => ({ results: [], attempts: 0, stoppedReason: reason });
+
+    let offset = 0;
+    try {
+      offset = Number(await adapter.serverOffsetMs()) || 0;
+    } catch (e) {
+      log("warn", "服务器对时失败：" + errText(e));
+    }
+    try {
+      await adapter.login();
+    } catch (e) {
+      if (is401(e)) { log("error", "token 已过期/无效，停止"); return empty("token_expired"); }
+      if (isAbort(e)) { log("warn", "已手动停止"); return empty("stopped"); }
+      log("warn", "登录校验失败（继续尝试）：" + errText(e));
+    }
+
+    const localRelease = Number(cfg.releaseMs) - offset;
+    const pollEarlyMs = Math.max(Number(cfg.pollEarlyMs) || 0, 0);
+    const windowMs = Math.max(Number(cfg.windowMs) || 0, 500);
+    const intervalMs = Math.max(Number(cfg.intervalMs) || 150, 30);
+
+    try {
+      const pre = await adapter.listOptions(cfg.dateStr);
+      log("info", "预热查询成功：放号前可见 " + pre.length + " 个场次");
+    } catch (e) {
+      if (is401(e)) { log("error", "token 已过期/无效，停止"); return empty("token_expired"); }
+      if (isAbort(e)) { log("warn", "已手动停止"); return empty("stopped"); }
+      log("warn", "预热查询失败（先检查 token / 网络）：" + errText(e));
+    }
+
+    const startAt = localRelease - pollEarlyMs;
+    const now0 = clock.now();
+    if (startAt > now0) {
+      log("info", "等待 " + Math.round((startAt - now0) / 1000) + " 秒后开始轮询");
+      await clock.sleep(startAt - now0);
+    }
+
+    const deadline = localRelease + windowMs;
+    const maxBookings = Math.max(Number(cfg.maxBookings) || 1, 1);
+    const maxAttempts = Math.max(Number(cfg.maxAttemptsPerRound) || 8, 1);
+    const results = [];
+    let attempts = 0;
+
+    while (true) {
+      if (clock.now() > deadline) return { results, attempts, stoppedReason: "window_closed" };
+      attempts += 1;
+      try {
+        const options = await adapter.listOptions(cfg.dateStr);
+        const cands = rankCandidates(options, cfg);
+        const bookedStarts = new Set(results.map((r) => r.start));
+        let tried = 0;
+        for (const cand of cands) {
+          if (results.length >= maxBookings) break;
+          if (tried >= maxAttempts) { log("warn", "本轮已试 " + maxAttempts + " 个候选，止损等下一轮"); break; }
+          if (bookedStarts.has(cand.start)) continue;
+          tried += 1;
+          let res;
+          try {
+            res = await adapter.book(cand, { dryRun: !!cfg.dryRun });
+          } catch (e) {
+            if (is401(e)) { log("error", "token 已过期/无效，停止"); return { results, attempts, stoppedReason: "token_expired" }; }
+            if (isAbort(e)) { log("warn", "已手动停止"); return { results, attempts, stoppedReason: "stopped" }; }
+            log("warn", cand.courtName + " " + cand.start + " 下单异常：" + errText(e));
+            continue;
+          }
+          if (res && res.dateNotOpen) { log("warn", "放号未开始（日期超过限制），本轮中止等下一轮"); break; }
+          if (res && res.ok) {
+            const item = {
+              date: cfg.dateStr, start: cand.start, end: cand.end, court: cand.courtName,
+              siteId: cand.siteId, orderId: res.orderId || null, dryRun: !!cfg.dryRun,
+            };
+            results.push(item);
+            bookedStarts.add(cand.start);
+            log("info", (cfg.dryRun ? "[演练] " : "") + "下单成功 " + cand.courtName + " " + cand.start + "-" + cand.end + " order=" + (item.orderId || "?"));
+            try {
+              const inv = await adapter.invite(item.orderId, item);
+              item.inviteOk = !!(inv && inv.ok);
+              item.inviteMessage = inv && inv.message ? String(inv.message) : "";
+            } catch (e) {
+              item.inviteOk = false;
+              item.inviteMessage = errText(e);
+            }
+            if (!item.inviteOk) log("error", "邀请同伴失败：" + item.inviteMessage);
+          } else {
+            log("warn", cand.courtName + " " + cand.start + " 失败：" + ((res && res.message) || "未知原因"));
+          }
+        }
+      } catch (e) {
+        if (is401(e)) { log("error", "token 已过期/无效，停止"); return { results, attempts, stoppedReason: "token_expired" }; }
+            if (isAbort(e)) { log("warn", "已手动停止"); return { results, attempts, stoppedReason: "stopped" }; }
+        log("warn", "第 " + attempts + " 轮查询失败：" + errText(e));
+      }
+      if (results.length >= maxBookings) return { results, attempts, stoppedReason: "booked" };
+      const remain = deadline - clock.now();
+      if (remain <= 0) return { results, attempts, stoppedReason: "window_closed" };
+      let wait = Math.min(nextDelayMs(intervalMs, rng), remain);
+      const toRelease = localRelease - clock.now();
+      if (toRelease > 0 && toRelease < wait) wait = toRelease;
+      await clock.sleep(Math.max(wait, 0));
+    }
+  }
+
+  return {
+    decodePayload, encodePayload, validatePayload, serverOffsetMs, resolveRelease, tokenUsable,
+    openMask, splitRuns, buildCandidates, rankCandidates, makeOrderData,
+    bookVerdict, creatOrderOk, inviteOk, nextDelayMs, runWatch,
+  };
+})();
+/*@engine:end*/
+</script>
+<script>
+
+(function () {
+  "use strict";
+
+  var CONFIG = {
+    dryRun: true,               // 安全默认：真实下单必须手动双确认
+    releaseHHMM: "20:00",
+    dayOffset: 2,
+    pollEarlyMs: 3000,
+    windowMs: 10000,
+    intervalMs: 150,
+    maxAttemptsPerRound: 8,
+    maxBookings: 1,
+    maxSpanSlots: 2,
+    slots: ["18:00", "19:00"],
+    courts: [],
+    venueName: "综合馆羽毛球",
+    venueType: "badminton",
+    companions: ["31001801439"],
+    requestTimeoutMs: 4000,
+    storageKey: "hdu.mobile.payload",
+    orderKey: "hdu.mobile.lastOrder"
+  };
+  var BASE = "https://sportmeta.hdu.edu.cn/book";
+
+  var state = {
+    payload: null, source: "", offsetMs: 0, serverNowMs: 0, releaseMs: 0, dateStr: "",
+    running: false, aborted: false, lastOrder: null, wakeLock: null, lastVenue: null, lateWindow: false
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function msgOf(body) { return body && (body.message || body.msg || body.error) ? String(body.message || body.msg || body.error) : ""; }
+  function abortErr() { var e = new Error("已手动停止"); e.aborted = true; return e; }
+
+  function addLog(level, msg) {
+    var panel = $("logPanel");
+    if (!panel) return;
+    var row = document.createElement("div");
+    row.className = level;
+    row.textContent = "[" + utc8Clock(Date.now() + state.offsetMs, true) + "] " + msg;
+    panel.appendChild(row);
+    while (panel.childNodes.length > 400) panel.removeChild(panel.firstChild);
+    panel.scrollTop = panel.scrollHeight;
+  }
+
+  function utc8Clock(ms, withSec) {
+    var d = new Date(ms + 8 * 3600 * 1000);
+    var s = pad2(d.getUTCHours()) + ":" + pad2(d.getUTCMinutes());
+    return withSec ? s + ":" + pad2(d.getUTCSeconds()) : s;
+  }
+  function dateStrUtc8(ms, addDays) {
+    var d = new Date(ms + 8 * 3600 * 1000 + (addDays || 0) * 86400000);
+    return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate());
+  }
+  function todayReleaseUtc8(serverNowMs) {
+    var w = new Date(serverNowMs + 8 * 3600 * 1000);
+    return Date.UTC(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate(), 20, 0, 0, 0) - 8 * 3600 * 1000;
+  }
+  function fmtIn(ms) {
+    var s = Math.round(Math.abs(ms) / 1000);
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    var out = (h > 0 ? h + " 小时 " : "") + (m > 0 || h > 0 ? m + " 分 " : "") + sec + " 秒";
+    return (ms < 0 ? "已过 " : "还有 ") + out;
+  }
+
+  // ---------------- 网络层 ----------------
+  function api(path, body, useAuth) {
+    if (state.aborted) return Promise.reject(abortErr());
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, CONFIG.requestTimeoutMs) : 0;
+    var headers = { "Content-Type": "application/json" };
+    if (useAuth && state.payload && state.payload.token) headers["Authorization"] = "Bearer " + state.payload.token;
+    var init = {
+      method: "POST", headers: headers, body: JSON.stringify(body || {}),
+      credentials: "omit", cache: "no-store", signal: ctrl ? ctrl.signal : undefined
+    };
+    return fetch(BASE + path, init).then(function (resp) {
+      return resp.json().catch(function () { return { _text: "" }; }).then(function (data) {
+        if (resp.status === 401) { var e = new Error("token 已过期或无效"); e.status = 401; throw e; }
+        return { status: resp.status, body: data && typeof data === "object" ? data : { _text: String(data) } };
+      });
+    }).catch(function (e) {
+      if (state.aborted) throw abortErr();
+      if (e && e.status === 401) throw e;
+      var err = new Error("网络错误/超时：" + ((e && e.message) || e));
+      throw err;
+    }).then(function (v) { clearTimeout(timer); return v; }, function (e) { clearTimeout(timer); throw e; });
+  }
+
+  // ---------------- 只读接口 ----------------
+  function probeOffset() {
+    var samples = [], i = 0;
+    function one() {
+      if (i >= 3) return Promise.resolve(HduEngine.serverOffsetMs(samples));
+      i += 1;
+      var t0 = Date.now();
+      return api("/client/post_server_time", {}, false).then(function (r) {
+        var t1 = Date.now();
+        var ms = r.body && r.body.data;
+        if (r.status !== 200 || typeof ms !== "number") throw new Error("服务器时间接口异常（HTTP " + r.status + "）");
+        samples.push({ t0: t0, t1: t1, server: ms });
+        return one();
+      });
+    }
+    return one();
+  }
+
+  function login() {
+    if (!state.payload) return Promise.reject(new Error("还没导入凭证"));
+    return api("/client/post_order_info", { openid: state.payload.openid }, true).then(function (r) {
+      if (r.status !== 200) throw new Error("凭证校验失败（HTTP " + r.status + "）：" + msgOf(r.body));
+      return r.body;
+    });
+  }
+
+  function orders() {
+    return api("/client/post_order_info", { openid: state.payload.openid }, true).then(function (r) {
+      if (r.status !== 200) throw new Error("订单查询失败（HTTP " + r.status + "）");
+      return (r.body && r.body.order_info) || [];
+    });
+  }
+
+  function listOptions(dateStr) {
+    var q = { date: dateStr, venue_name: CONFIG.venueName, venue_type: CONFIG.venueType };
+    return api("/client/post_venue_info", q, true).then(function (vi) {
+      if (vi.status !== 200) throw new Error("场地信息查询失败（HTTP " + vi.status + "）");
+      var b = vi.body || {};
+      var times = (b.time_list || []).map(String);
+      var rest = (b.rest_list || []).map(Number);
+      var basePrice = Number(b.base_price || 0);
+      return api("/client/post_site_situation", q, true).then(function (ss) {
+        if (ss.status !== 200) throw new Error("场地占用查询失败（HTTP " + ss.status + "）");
+        state.lastVenue = { times: times, basePrice: basePrice };
+        var sits = (ss.body && ss.body.site_situation) || [];
+        var out = [];
+        for (var i = 0; i < sits.length; i += 1) {
+          var site = sits[i] || {};
+          out = out.concat(HduEngine.buildCandidates({
+            times: times, rest: rest, oci: site.oci_time_list || [], book: site.book_time_list || [],
+            basePrice: basePrice, siteId: Number(site.site_id || 0), maxSpan: CONFIG.maxSpanSlots
+          }));
+        }
+        return out;
+      });
+    });
+  }
+
+  // ---------------- 写接口（仅真实模式） ----------------
+  function candForGroup(cand, group) {
+    var times = (state.lastVenue && state.lastVenue.times) || [];
+    var basePrice = (state.lastVenue && state.lastVenue.basePrice) || 0;
+    var start = times[group[0]] || cand.start;
+    var end = times[group[group.length - 1] + 1] || cand.end;
+    function mins(t) { var p = String(t || "0:0").split(":"); return (parseInt(p[0], 10) || 0) * 60 + (parseInt(p[1], 10) || 0); }
+    var hours = Math.max(mins(end) - mins(start), 0) / 60;
+    return {
+      siteId: cand.siteId, courtName: cand.courtName, indices: group.slice(),
+      start: start, end: end, price: Math.round(basePrice * hours * 100) / 100, left: 1
+    };
+  }
+
+  function findOrderNum(dateStr, siteId) {
+    return orders().then(function (items) {
+      var same = items.filter(function (o) {
+        return String(o.order_date) === String(dateStr) && String(o.site_id) === String(siteId);
+      });
+      same.sort(function (a, b) { return String(b.creat_time || "").localeCompare(String(a.creat_time || "")); });
+      return same.length && same[0].order_num ? String(same[0].order_num) : null;
+    }).catch(function (e) { addLog("warn", "回查订单号失败：" + e.message); return null; });
+  }
+
+  function book(cand, opts) {
+    opts = opts || {};
+    if (state.aborted) throw abortErr();
+    if (opts.dryRun) return Promise.resolve({ ok: true, dryRun: true, orderId: null });
+    var order = HduEngine.makeOrderData({
+      payload: state.payload, dateStr: state.dateStr, siteId: cand.siteId, cand: cand,
+      venueName: CONFIG.venueName, venueType: CONFIG.venueType
+    });
+    return api("/client/creat_book_info", { orderData: order }, true).then(function (r) {
+      var v = HduEngine.bookVerdict(r.status, r.body || {});
+      if (v.kind === "date_not_open") return { ok: false, dateNotOpen: true, message: v.message };
+      if (v.kind !== "proceed") return { ok: false, message: v.message };
+      var groups = v.groups === null ? [cand.indices] : v.groups;
+      function tryGroup(i) {
+        if (state.aborted) throw abortErr();
+        if (i >= groups.length) return { ok: false, message: "所有可下单段都失败了" };
+        var sub = candForGroup(cand, groups[i]);
+        var od = HduEngine.makeOrderData({
+          payload: state.payload, dateStr: state.dateStr, siteId: cand.siteId, cand: sub,
+          venueName: CONFIG.venueName, venueType: CONFIG.venueType
+        });
+        return api("/client/creat_order", { orderData: od }, true).then(function (rr) {
+          var okr = HduEngine.creatOrderOk(rr.status, rr.body || {});
+          addLog(okr.ok ? "ok" : "warn", "creat_order time_list=[" + groups[i].join(",") + "] -> " + (okr.ok ? "成功" : "失败") + (okr.orderId ? " order=" + okr.orderId : "") + (okr.ok ? "" : " " + msgOf(rr.body || {})));
+          if (!okr.ok) return tryGroup(i + 1);
+          if (okr.orderId) return { ok: true, orderId: okr.orderId };
+          return findOrderNum(state.dateStr, cand.siteId).then(function (num) {
+            addLog("info", "回查订单号 -> " + (num || "未找到"));
+            return { ok: true, orderId: num };
+          });
+        });
+      }
+      return tryGroup(0);
+    });
+  }
+
+  function resolveCompanion(name, orderNum) {
+    return api("/client/friends_out_of_order", { openid: state.payload.openid, order_num: String(orderNum) }, true).then(function (r) {
+      if (r.status !== 200) throw new Error("好友列表查询失败（HTTP " + r.status + "）");
+      var friends = (r.body && r.body.friends) || [];
+      for (var i = 0; i < friends.length; i += 1) {
+        if (String(friends[i].nickname || "").replace(/\s/g, "") === String(name).replace(/\s/g, "")) return String(friends[i].proc_uid || "");
+      }
+      throw new Error("好友列表里没有 " + name);
+    });
+  }
+
+  function invite(orderId, item) {
+    if (state.aborted) throw abortErr();
+    if (item && item.dryRun) return Promise.resolve({ ok: true, message: "演练模式：跳过邀请" });
+    if (!orderId) return Promise.resolve({ ok: false, message: "没有订单号，无法邀请" });
+    var list = CONFIG.companions.slice();
+    function one(i, uids) {
+      if (i >= list.length) {
+        return api("/client/add_playing_partner", { order_num: String(orderId), openid: state.payload.openid, proc_uid: uids }, true).then(function (r) {
+          var ok = HduEngine.inviteOk(r.status, r.body || {});
+          return { ok: ok, message: ok ? "已邀请 " + uids.join(",") : "邀请失败（HTTP " + r.status + "）：" + (msgOf(r.body || {}) || JSON.stringify(r.body || {}).slice(0, 120)) };
+        });
+      }
+      var c = String(list[i]).trim();
+      if (!c) return one(i + 1, uids);
+      if (/^\d{8,}$/.test(c)) { uids.push(c); return one(i + 1, uids); }
+      return resolveCompanion(c, orderId).then(function (uid) {
+        if (!uid) throw new Error("找不到同伴 " + c + " 的 proc_uid");
+        uids.push(uid);
+        return one(i + 1, uids);
+      });
+    }
+    return one(0, []);
+  }
+
+  // ---------------- 状态渲染 ----------------
+  function tokenStatus() {
+    if (!state.payload) return "未导入";
+    var leftMs = state.payload.exp * 1000 - (Date.now() + state.offsetMs);
+    var leftMin = Math.round(leftMs / 60000);
+    if (leftMs <= 0) return "已过期（" + leftMin + " 分钟前）";
+    if (state.releaseMs) {
+      if (!HduEngine.tokenUsable(state.payload, Date.now() + state.offsetMs, state.releaseMs)) {
+        return "放号前就会过期（剩 " + leftMin + " 分钟）";
+      }
+    }
+    return "有效，剩 " + leftMin + " 分钟";
+  }
+
+  function renderTarget() {
+    var box = $("targetInfo");
+    if (!box) return;
+    box.textContent = "";
+    function row(k, v, cls) {
+      var kd = document.createElement("div"); kd.className = "k"; kd.textContent = k;
+      var vd = document.createElement("div"); vd.className = "v" + (cls ? " " + cls : ""); vd.textContent = v;
+      box.appendChild(kd); box.appendChild(vd);
+    }
+    if (!state.releaseMs) {
+      row("状态", "正在对时…");
+      return;
+    }
+    var now = Date.now() + state.offsetMs;
+    row("服务器时间", utc8Clock(now, true) + "（UTC+8）");
+    row("本机偏差", (state.offsetMs >= 0 ? "+" : "") + Math.round(state.offsetMs) + " ms（服务器比本机快为正）");
+    row("目标日期", state.dateStr + "（放号日 + " + CONFIG.dayOffset + " 天）");
+    row("放号时刻", CONFIG.releaseHHMM + "（服务器时间）");
+    if (now < state.releaseMs - CONFIG.pollEarlyMs) {
+      row("距放号", fmtIn(state.releaseMs - now));
+    } else if (now <= state.releaseMs + CONFIG.windowMs) {
+      row("状态", "窗口进行中（剩 " + Math.max(0, Math.round((state.releaseMs + CONFIG.windowMs - now) / 1000)) + " 秒），可立即开抢");
+    } else {
+      row("状态", "今晚窗口已过");
+    }
+    row("凭证", tokenStatus());
+    var warns = box.parentNode.querySelectorAll(".warnline,.errline");
+    for (var i = 0; i < warns.length; i += 1) warns[i].remove();
+    var late = null;
+    if (state.lateWindow) late = "今晚 20:00 窗口正在进行（剩 " + Math.max(0, Math.round((state.releaseMs + CONFIG.windowMs - now) / 1000)) + " 秒），可直接开抢。";
+    else if (now > state.releaseMs + CONFIG.windowMs) late = "今晚 20:00 窗口已过，页面已自动切换到明晚 " + CONFIG.releaseHHMM + " 抢 " + state.dateStr + "；现在开抢会等待约一天，请明晚 19:50 左右再开。";
+    if (late) {
+      var d = document.createElement("div");
+      d.className = "warnline";
+      d.textContent = late;
+      box.parentNode.appendChild(d);
+    }
+  }
+
+  function renderToken() {
+    var box = $("tokenBox");
+    if (!box) return;
+    if (!state.payload) { box.textContent = "尚未导入。电脑上跑 python tools/mobile_token.py，手机扫码即可自动带入；也可把 payload 粘贴到下面。"; return; }
+    var p = state.payload;
+    box.textContent = "已导入（来源：" + (state.source || "未知") + "）\n昵称：" + (p.nickname || "?") + "\nopenid：" + p.openid +
+      "\n过期时间：" + utc8Clock(p.exp * 1000, true) + "（UTC+8）\n状态：" + tokenStatus();
+  }
+
+  function setStatus(s, cls) {
+    var e = $("statusBar");
+    if (!e) return;
+    e.textContent = s;
+    e.className = "status" + (cls ? " " + cls : "");
+  }
+
+  // ---------------- token 导入 ----------------
+  function installPayload(payload, source) {
+    var v = HduEngine.validatePayload(payload);
+    if (!v.ok) throw new Error(v.error);
+    state.payload = payload;
+    state.source = source;
+    try { sessionStorage.setItem(CONFIG.storageKey, HduEngine.encodePayload(payload)); } catch (e) { /* 部分浏览器 file 下不可用 */ }
+    renderToken();
+    addLog("ok", "凭证已导入（" + source + "），openid=" + payload.openid + "，昵称=" + (payload.nickname || "?"));
+  }
+
+  function importFromText(raw) {
+    var text = String(raw || "").trim();
+    if (!text) throw new Error("内容是空的");
+    var hash = text.indexOf("#p=");
+    if (hash >= 0) text = text.slice(hash + 3);
+    var r = HduEngine.decodePayload(text);
+    if (!r.ok) throw new Error(r.error);
+    installPayload(r.payload, "手动粘贴");
+  }
+
+  function loadTokenFromUrlOrStorage() {
+    var fromUrl = null;
+    try {
+      var h = String(location.hash || "");
+      if (h.indexOf("#p=") === 0) {
+        var r = HduEngine.decodePayload(decodeURIComponent(h.slice(3)));
+        if (r.ok) fromUrl = r.payload;
+        else addLog("error", "链接里的凭证解析失败：" + r.error);
+        try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { location.hash = ""; }
+      }
+    } catch (e) { addLog("warn", "链接凭证读取失败：" + e.message); }
+    if (fromUrl) { try { installPayload(fromUrl, "电脑二维码/链接"); } catch (e) { addLog("error", "凭证校验失败：" + e.message); } return; }
+    try {
+      var saved = sessionStorage.getItem(CONFIG.storageKey);
+      if (saved) {
+        var rr = HduEngine.decodePayload(saved);
+        if (rr.ok) installPayload(rr.payload, "本标签页暂存");
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
+  // ---------------- 对时 / 目标 ----------------
+  function refreshTarget(silent) {
+    return probeOffset().then(function (offset) {
+      state.offsetMs = offset;
+    }).catch(function (e) {
+      state.offsetMs = 0;
+      addLog("warn", "对时失败，退回本机时钟：" + e.message);
+    }).then(function () {
+      state.serverNowMs = Date.now() + state.offsetMs;
+      var todayRel = todayReleaseUtc8(state.serverNowMs);
+      if (state.serverNowMs >= todayRel && state.serverNowMs <= todayRel + CONFIG.windowMs) {
+        state.releaseMs = todayRel;
+        state.dateStr = dateStrUtc8(todayRel, CONFIG.dayOffset);
+        state.lateWindow = true;
+      } else {
+        var r = HduEngine.resolveRelease(state.serverNowMs, CONFIG.releaseHHMM, CONFIG.dayOffset);
+        state.releaseMs = r.releaseMs;
+        state.dateStr = r.dateStr;
+        state.lateWindow = false;
+      }
+      renderToken();
+      renderTarget();
+      setStatus("就绪：目标 " + state.dateStr + "，放号 " + CONFIG.releaseHHMM + "（服务器时间）");
+      if (!silent) addLog("info", "对时完成：服务器偏移 " + Math.round(state.offsetMs) + " ms，目标日 " + state.dateStr);
+    });
+  }
+
+  // ---------------- 按钮处理器 ----------------
+  function busy(on) {
+    $("btnCheck").disabled = on;
+    $("btnImport").disabled = on;
+  }
+
+  function handleErr(e) {
+    if (e && e.status === 401) {
+      addLog("error", "凭证已过期/无效：回电脑重跑 python tools/mobile_token.py，重新扫码导入。");
+      setStatus("凭证已过期：请回电脑重产 token");
+    } else {
+      addLog("error", e && e.message ? e.message : String(e));
+      setStatus("出错了：" + (e && e.message ? e.message : e));
+    }
+  }
+
+  function selfCheck() {
+    if (!state.payload) { setStatus("先导入凭证"); addLog("warn", "还没导入凭证，无法自检"); return; }
+    busy(true);
+    setStatus("自检中…");
+    addLog("info", "自检开始（只读请求）");
+    refreshTarget(true).then(function () { return login(); }).then(function () {
+      addLog("ok", "凭证校验通过");
+      return listOptions(state.dateStr);
+    }).then(function (cands) {
+      addLog("ok", "场地查询成功：" + state.dateStr + " 共 " + cands.length + " 个可约候选");
+      var top = cands.slice(0, 5);
+      for (var i = 0; i < top.length; i += 1) {
+        addLog("info", "  " + top[i].courtName + " " + top[i].start + "-" + top[i].end + " ￥" + top[i].price + "（" + top[i].indices.length + " 段）");
+      }
+      if (!cands.length) addLog("warn", "当前没有可约候选：可能还没放号，或已被抢光。");
+      setStatus("自检通过：" + cands.length + " 个候选");
+    }).catch(function (e) { handleErr(e); }).then(function () { busy(false); });
+  }
+
+  function arm() {
+    if (state.running) return;
+    if (!state.payload) { setStatus("先导入凭证"); return; }
+    busy(true);
+    setStatus("开抢前检查…");
+    refreshTarget(true).then(function () {
+      var now = Date.now() + state.offsetMs;
+      var dry = $("dryRunBox").checked;
+      if (!HduEngine.tokenUsable(state.payload, now, state.releaseMs)) {
+        throw new Error("凭证在放号前就会过期，回电脑重产 token。");
+      }
+      if (now > state.releaseMs + CONFIG.windowMs) {
+        var msg = "今晚 20:00 窗口已过（已自动切换到明晚抢 " + state.dateStr + "）；现在开抢会等待约一天，已拒绝。请明晚 19:50 左右打开页面再开抢。";
+        addLog("warn", msg);
+        setStatus("今晚窗口已过，请明晚再来");
+        return null;
+      }
+      if (!dry) {
+        if (!$("realConfirmBox").checked) throw new Error("真实抢场需要先勾选「我确认这是真实抢场」");
+        if (String($("realConfirmText").value || "").trim() !== "抢") throw new Error("真实抢场需要在输入框里输入「抢」");
+        return orders().then(function (items) {
+          var same = items.filter(function (o) { return String(o.order_date) === String(state.dateStr); });
+          if (same.length) {
+            addLog("warn", "目标日 " + state.dateStr + " 已有 " + same.length + " 个订单，为避免重复下单已拒绝开抢。");
+            if (same[0].order_num) {
+              state.lastOrder = { orderId: String(same[0].order_num), date: state.dateStr, court: String(same[0].site_id || "") + "号场", start: "", end: "", createdAt: Date.now() };
+              renderResult({ results: [], attempts: 0, stoppedReason: "already_ordered" }, false);
+            }
+            return null;
+          }
+          return startRun(dry);
+        });
+      }
+      return startRun(dry);
+    }).catch(function (e) { handleErr(e); }).then(function () { busy(false); });
+  }
+
+  function startRun(dry) {
+    state.running = true;
+    state.aborted = false;
+    $("btnArm").disabled = true;
+    $("btnStop").disabled = false;
+    setStatus(dry ? "演练中（不会真正下单）…" : "真实抢场进行中…");
+    addLog("info", (dry ? "[演练] " : "[真实] ") + "开始执行：目标 " + state.dateStr + "，时段 " + CONFIG.slots.join("/") + "，最长 " + CONFIG.maxSpanSlots + " 段/单");
+    var cfg = {
+      releaseMs: state.releaseMs, dateStr: state.dateStr,
+      pollEarlyMs: CONFIG.pollEarlyMs, windowMs: CONFIG.windowMs, intervalMs: CONFIG.intervalMs,
+      maxAttemptsPerRound: CONFIG.maxAttemptsPerRound, maxBookings: CONFIG.maxBookings,
+      slots: CONFIG.slots, courts: CONFIG.courts, dryRun: dry
+    };
+    var adapter = {
+      serverOffsetMs: function () { return probeOffset(); },
+      login: login,
+      listOptions: listOptions,
+      book: book,
+      invite: invite,
+      onLog: addLog
+    };
+    var clock = {
+      now: function () { return Date.now(); },
+      sleep: function (ms) { return new Promise(function (r) { setTimeout(r, Math.max(ms, 0)); }); }
+    };
+    requestWakeLock();
+    return HduEngine.runWatch({ cfg: cfg, adapter: adapter, clock: clock }).then(function (res) {
+      state.running = false;
+      $("btnArm").disabled = false;
+      $("btnStop").disabled = true;
+      renderResult(res, dry);
+      var ok = res.results && res.results.length;
+      setStatus(ok ? (dry ? "演练完成：命中 1 单" : "抢场成功，请确认邀请状态") : "结束：" + reasonText(res.stoppedReason));
+      if (!dry && ok) saveLastOrder(res.results[0]);
+    }).catch(function (e) {
+      state.running = false;
+      $("btnArm").disabled = false;
+      $("btnStop").disabled = true;
+      handleErr(e);
+    });
+  }
+
+  function reasonText(r) {
+    if (r === "booked") return "已下单成功";
+    if (r === "window_closed") return "放号窗口已结束，没有抢到";
+    if (r === "token_expired") return "凭证过期/无效";
+    if (r === "stopped") return "已手动停止";
+    if (r === "already_ordered") return "目标日已有订单";
+    return String(r || "未知原因");
+  }
+
+  // ---------------- 结果卡 ----------------
+  function saveLastOrder(item) {
+    state.lastOrder = {
+      orderId: item.orderId || null, date: item.date, court: item.court, start: item.start, end: item.end,
+      createdAt: Date.now()
+    };
+    try { sessionStorage.setItem(CONFIG.orderKey, JSON.stringify(state.lastOrder)); } catch (e) { /* 忽略 */ }
+  }
+
+  function loadLastOrder() {
+    try {
+      var raw = sessionStorage.getItem(CONFIG.orderKey);
+      if (raw) state.lastOrder = JSON.parse(raw);
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function resultLine(k, v, cls) {
+    var row = document.createElement("div");
+    row.className = "row2";
+    var kd = document.createElement("span"); kd.className = "k"; kd.textContent = k;
+    var vd = document.createElement("span"); vd.className = cls || ""; vd.textContent = v;
+    row.appendChild(kd); row.appendChild(vd);
+    return row;
+  }
+
+  function renderResult(res, dry) {
+    var card = $("resultCard");
+    if (!card) return;
+    card.textContent = "";
+    var big = document.createElement("div");
+    big.className = "big";
+    var results = (res && res.results) || [];
+    if (results.length) {
+      big.textContent = dry ? "[演练] 命中 1 单（未真正下单）" : "抢场成功";
+      card.appendChild(big);
+      var it = results[0];
+      card.appendChild(resultLine("日期", it.date));
+      card.appendChild(resultLine("时段", (it.start || "") + "-" + (it.end || "")));
+      card.appendChild(resultLine("场地", it.court));
+      card.appendChild(resultLine("订单号", it.orderId || (dry ? "演练不产生订单号" : "未取到")));
+      card.appendChild(resultLine("邀请同伴", it.inviteOk ? "已邀请" : (it.inviteMessage || "未邀请"), it.inviteOk ? "ok" : "err"));
+      if (!dry) {
+        var warn = document.createElement("div");
+        warn.className = it.inviteOk ? "okline" : "errline";
+        warn.textContent = it.inviteOk
+          ? "订单已生效，同伴已加入。可在本页截图留存。"
+          : "邀请未成功！订单会在创建后约 10 分钟内因缺少同伴自动取消，请立即点「重试邀请」，或到场馆速约 App 手动邀请。";
+        card.appendChild(warn);
+        if (!it.inviteOk) {
+          var btn = document.createElement("button");
+          btn.className = "btn small";
+          btn.id = "btnRetryInvite";
+          btn.textContent = "重试邀请";
+          btn.addEventListener("click", function () { retryInvite(btn); });
+          card.appendChild(btn);
+        }
+      }
+      return;
+    }
+    big.textContent = "没有抢到";
+    card.appendChild(big);
+    card.appendChild(resultLine("原因", reasonText(res && res.stoppedReason)));
+    card.appendChild(resultLine("尝试轮数", String((res && res.attempts) || 0)));
+    if (res && res.stoppedReason === "token_expired") {
+      var e = document.createElement("div");
+      e.className = "errline";
+      e.textContent = "凭证已过期：回电脑重跑 python tools/mobile_token.py 重新扫码。";
+      card.appendChild(e);
+    }
+  }
+
+  function retryInvite(btn) {
+    var order = state.lastOrder;
+    if (!order) loadLastOrder();
+    order = state.lastOrder;
+    if (!order || !order.orderId) { setStatus("没有可重试的订单号"); return; }
+    btn.disabled = true;
+    addLog("info", "重试邀请：order=" + order.orderId);
+    invite(order.orderId, { dryRun: false }).then(function (r) {
+      addLog(r.ok ? "ok" : "error", "重试邀请 -> " + (r.message || (r.ok ? "成功" : "失败")));
+      setStatus(r.ok ? "邀请已补发" : "邀请仍失败：" + (r.message || ""));
+      renderResult({ results: [{ date: order.date, court: order.court, start: order.start, end: order.end, orderId: order.orderId, inviteOk: r.ok, inviteMessage: r.message }] }, false);
+    }).catch(function (e) { handleErr(e); }).then(function () { btn.disabled = false; });
+  }
+
+  // ---------------- 屏幕常亮 ----------------
+  function requestWakeLock() {
+    if (!navigator.wakeLock) {
+      addLog("warn", "本浏览器不支持 Wake Lock（屏幕常亮），请手动把屏幕超时设为不锁屏/10 分钟以上。");
+      return;
+    }
+    navigator.wakeLock.request("screen").then(function (lock) {
+      state.wakeLock = lock;
+      addLog("ok", "已申请屏幕常亮（Wake Lock）");
+      lock.addEventListener("release", function () { addLog("warn", "屏幕常亮已被释放，请保持页面前台"); });
+    }).catch(function (e) {
+      addLog("warn", "屏幕常亮申请失败（" + (e && e.message ? e.message : e) + "），请手动设置屏幕不锁屏。");
+    });
+  }
+
+  // ---------------- 启动 ----------------
+  function boot() {
+    loadTokenFromUrlOrStorage();
+    loadLastOrder();
+    $("btnImport").addEventListener("click", function () {
+      var raw = $("tokenInput").value;
+      try { importFromText(raw); $("tokenInput").value = ""; refreshTarget(true); }
+      catch (e) { addLog("error", "导入失败：" + e.message); setStatus("导入失败：" + e.message); }
+    });
+    $("btnCheck").addEventListener("click", selfCheck);
+    $("btnArm").addEventListener("click", arm);
+    $("btnStop").addEventListener("click", function () {
+      state.aborted = true;
+      addLog("warn", "收到停止指令");
+      setStatus("已停止");
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden" && state.running) {
+        addLog("warn", "页面被切到后台：系统可能暂停计时器，请尽快切回前台！");
+      }
+    });
+    window.addEventListener("online", function () { addLog("info", "网络已恢复"); });
+    window.addEventListener("offline", function () { addLog("warn", "网络已断开"); });
+    refreshTarget(false);
+    setInterval(renderTarget, 1000);
+    addLog("info", "页面已就绪；请确认凭证有效、手机在校园网内。");
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();
+
+</script>
+</body>
+</html>
