@@ -7,14 +7,21 @@ payload 是 JSON {"v":1,"token":...,"openid":...,"nickname":...,"phone":...,"exp
 
 用法::
 
-    python tools/mobile_token.py              # 默认：确保 token、校验、起局域网服务、出二维码
+    python tools/mobile_token.py              # 常驻服务：手机打开 http://<电脑IP>:8787 自动拿最新 token 并跳转抢场页
+    python tools/mobile_token.py --warm       # 同上，另开后厨预热：快过期就提前刷新，20:00 打开不用等
     python tools/mobile_token.py --plain      # 兜底：打印 payload、写 state/token_payload.txt、出裸 payload 二维码
     python tools/mobile_token.py --check      # 只校验 token 并打印剩余分钟
     python tools/mobile_token.py --port 8787 --host 0.0.0.0
 
+serve 模式（默认）：
+  - 手机 GET / → 服务端检查 state/token.json，快过期就现场调 refresh_token.py 刷新并校验，
+    再 302 到 /book.html#p=<payload>；手机上不需要任何 token 操作；
+  - 刷新失败时返回 503 提示页（不泄露 token），按提示在电脑上跑一次 refresh_token.py 即可；
+  - --warm 会开一个后台线程，每 5 分钟检查一次，token 剩余不足 3 小时就提前刷新（只在 7:00-23:00 活动）。
+
 安全约定：
   - 页面服务只读 GET（/ 与 /book.html），日志一律不打印 URL（URL 可能带 payload）；
-  - 默认模式下 payload 只进 URL fragment（浏览器不会把 fragment 发给服务器）和终端二维码；
+  - payload 只进 302 的 URL fragment（浏览器不会把 fragment 发给服务器），token 不落日志、不写文件；
   - --plain 会明文打印 payload 并写 state/token_payload.txt，用完即删，别截图/转发；
   - 页面仅校园网可达，手机必须连校园网。
 """
@@ -22,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import html
 import json
 import os
 import socket
@@ -142,10 +150,15 @@ def remaining_minutes(state: dict[str, Any], now: float | None = None) -> float:
     return (exp - current) / 60.0
 
 
-def ensure_token(need_s: int = DEFAULT_NEED_S, *, state_path: str | os.PathLike[str] | None = None) -> dict[str, Any]:
+def ensure_token(
+    need_s: int = DEFAULT_NEED_S,
+    *,
+    state_path: str | os.PathLike[str] | None = None,
+    timeout_s: float = 180.0,
+) -> dict[str, Any]:
     """确保 state/token.json 里的 token 剩余时间 > need_s；否则调 refresh_token.py 刷新后重读。
 
-    刷新失败（非零退出）或刷新后仍不可用 → RuntimeError。
+    刷新失败（非零退出/超时）或刷新后仍不可用 → RuntimeError。
     """
     path = Path(state_path) if state_path is not None else STATE_PATH
     state = load_state(path)
@@ -154,13 +167,87 @@ def ensure_token(need_s: int = DEFAULT_NEED_S, *, state_path: str | os.PathLike[
     minutes = max(1, need_s // 60)
     print(f"[token] 缺失或快过期，调用 tools/refresh_token.py --if-needed {minutes}")
     cmd = [sys.executable, str(REFRESH_SCRIPT), "--if-needed", str(minutes)]
-    proc = subprocess.run(cmd, cwd=str(PROJ))
+    try:
+        proc = subprocess.run(cmd, cwd=str(PROJ), timeout=timeout_s)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"刷新 token 超时（{timeout_s:.0f}s），钉钉可能没登录") from exc
     if proc.returncode != 0:
         raise RuntimeError(f"刷新 token 失败（refresh_token.py 退出码 {proc.returncode}）")
     state = load_state(path)
     if not state.get("token") or token_expiring(state, need_s):
         raise RuntimeError("刷新后 token 仍不可用，请确认钉钉已登录并重试")
     return state
+
+
+def refresh_now(
+    *,
+    state_path: str | os.PathLike[str] | None = None,
+    timeout_s: float = 180.0,
+) -> dict[str, Any]:
+    """强制刷新一次 token（不看剩余时间），返回刷新后的 state；失败抛 RuntimeError。
+
+    serve 模式用它在「本地看着没过期但服务器已 401」时兜底。
+    """
+    path = Path(state_path) if state_path is not None else STATE_PATH
+    print("[token] 校验未通过，强制刷新一次")
+    cmd = [sys.executable, str(REFRESH_SCRIPT)]
+    try:
+        proc = subprocess.run(cmd, cwd=str(PROJ), timeout=timeout_s)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("强制刷新 token 超时，钉钉可能没登录") from exc
+    if proc.returncode != 0:
+        raise RuntimeError(f"强制刷新 token 失败（refresh_token.py 退出码 {proc.returncode}）")
+    state = load_state(path)
+    if not state.get("token"):
+        raise RuntimeError("强制刷新后 state/token.json 里仍没有 token")
+    return state
+
+
+def make_payload_provider(
+    need_s: int = DEFAULT_NEED_S,
+    *,
+    state_path: str | os.PathLike[str] | None = None,
+    validate: Callable[[dict[str, Any]], tuple[bool, str]] | None = None,
+    clock: Callable[[], float] | None = None,
+) -> Callable[[], str]:
+    """造一个「取最新 payload」的函数：按需刷新 + 校验 + 进程内缓存（线程安全）。
+
+    手机每次打开页面都会走这里：
+      1. state/token.json 剩余时间够 → 直接用；
+      2. 不够 → ensure_token() 调 refresh_token.py 刷新；
+      3. 刷新后校验失败（服务器 401）→ refresh_now() 强制再刷一次；
+      4. 仍失败 → RuntimeError，由 HTTP 层渲染 503 提示页。
+    同一个 token 在 120 秒内重复访问直接命中缓存，不重复校验。
+    """
+    lock = threading.Lock()
+    cached: dict[str, Any] = {"payload": "", "token": "", "ok_at": 0.0}
+    checker = validate if validate is not None else validate_token
+    now_fn = clock if clock is not None else time.time
+
+    def ensure() -> str:
+        with lock:
+            state = load_state(state_path)
+            token = str(state.get("token") or "")
+            fresh = bool(token) and not token_expiring(state, need_s, now_fn())
+            if fresh and token == cached["token"] and cached["payload"] and now_fn() - cached["ok_at"] < 120:
+                return str(cached["payload"])
+            if not fresh:
+                state = ensure_token(need_s, state_path=state_path)
+                token = str(state.get("token") or "")
+            ok, detail = checker(state)
+            if not ok:
+                state = refresh_now(state_path=state_path)
+                token = str(state.get("token") or "")
+                ok, detail = checker(state)
+                if not ok:
+                    raise RuntimeError(f"刷新后 token 仍不可用：{detail}")
+            print(f"[serve] token 就绪，剩余 {remaining_minutes(state, now_fn()):.0f} 分钟")
+            cached["payload"] = encode_payload(build_payload(state))
+            cached["token"] = token
+            cached["ok_at"] = now_fn()
+            return str(cached["payload"])
+
+    return ensure
 
 
 # ---------------- token 校验 ----------------
@@ -215,18 +302,38 @@ def lan_ipv4() -> str:
 
 
 # ---------------- 局域网服务 ----------------
-def make_handler(payload_b64: str, book_path: str | os.PathLike[str]) -> type[BaseHTTPRequestHandler]:
+def make_handler(
+    payload: str | Callable[[], str],
+    book_path: str | os.PathLike[str],
+) -> type[BaseHTTPRequestHandler]:
     """造一个只读 GET 的 handler：
 
     - GET / → 302 到 /book.html#p=<payload>（payload 放 fragment，不回传服务器）；
+      payload 可以是固定字符串，也可以是 serve 模式用的「现场取 payload」函数；
     - GET /book.html → 200 text/html，内容为 book_path 文件；
+    - payload 函数抛异常 → 503 提示页（只显示原因，不泄露 token）；
     - 其它路径 → 404；只实现 GET，写方法一律 501。
     """
     book = Path(book_path)
-    redirect_location = "/book.html#p=" + payload_b64
+    error_page = """<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>token 还没就绪</title></head>
+<body style="font-family:system-ui,sans-serif;margin:24px;line-height:1.6;color:#222">
+<h2>token 刷新失败</h2>
+<p style="color:#b00020;word-break:break-all">原因：__REASON__</p>
+<ol>
+  <li>确认电脑上的钉钉已登录、没被关掉；</li>
+  <li>在电脑上运行 <code>python tools/refresh_token.py</code>，看到「token 刷新成功」即可；</li>
+  <li>回到手机刷新本页。</li>
+</ol>
+<p style="color:#666">钉钉本来关着的话，刷新脚本会自动拉起它，第一次可能要等 30-60 秒。</p>
+</body></html>"""
+
+    def current_payload() -> str:
+        return payload() if callable(payload) else str(payload)
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "HduMobileToken/1.0"
+        server_version = "HduMobileToken/1.1"
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             # 默认实现会写 self.path；若有人把 payload 塞进 query 就会落盘，故整体静音。
@@ -241,14 +348,27 @@ def make_handler(payload_b64: str, book_path: str | os.PathLike[str]) -> type[Ba
             if body:
                 self.wfile.write(body)
 
+        def _redirect(self, location: str) -> None:
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+
+        def _refresh_failed(self, exc: BaseException) -> None:
+            page = error_page.replace("__REASON__", html.escape(str(exc)))
+            self._send(503, page.encode("utf-8"), "text/html; charset=utf-8")
+
         def do_GET(self) -> None:  # noqa: N802 (BaseHTTPRequestHandler 约定)
             path = urlsplit(self.path).path
             if path == "/":
-                self.send_response(302)
-                self.send_header("Location", redirect_location)
-                self.send_header("Content-Length", "0")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
+                try:
+                    payload_b64 = current_payload()
+                except Exception as exc:  # 刷新/校验失败 → 给人看的提示页，不抛栈
+                    self._refresh_failed(exc)
+                    return
+                self._redirect("/book.html#p=" + payload_b64)
                 return
             if path == "/book.html":
                 try:
@@ -308,17 +428,25 @@ def render_qr(text: str) -> bool:
 
 # ---------------- 运行模式 ----------------
 def run_server(
-    payload_b64: str,
+    payload: str | Callable[[], str] | None = None,
     host: str = DEFAULT_HOST,
     port: int = DEFAULT_PORT,
     book_path: str | os.PathLike[str] | None = None,
+    *,
+    warm: bool = False,
+    warm_interval_s: float = 300.0,
 ) -> int:
-    """起局域网服务并阻塞；返回进程退出码（0 正常，3 文件/端口问题）。"""
+    """起局域网服务并阻塞；返回进程退出码（0 正常，3 文件/端口问题）。
+
+    payload 为 None（serve 模式）时用 make_payload_provider()：手机访问时现场刷新 token，
+    手机上不需要任何 token 操作。warm=True 再开后台线程提前刷新（仅 7:00-22:59 活动）。
+    """
     book = Path(book_path) if book_path is not None else BOOK_PATH
     if not book.exists():
         print(f"[fail] 找不到页面文件 {book}；先把 mobile/book.html 放到该位置")
         return 3
-    handler = make_handler(payload_b64, book)
+    provider = make_payload_provider() if payload is None else payload
+    handler = make_handler(provider, book)
     try:
         server = make_server(handler, host, port)
     except OSError as exc:
@@ -328,6 +456,11 @@ def run_server(
     ip = lan_ipv4()
     url = f"http://{ip}:{port}/"
     print(f"[serve] 监听 {host}:{port}，手机访问 {url}")
+    if payload is None:
+        print("[serve] 打开即用：token 快过期会自动刷新（首次约 10-30 秒，钉钉没开更久）")
+        if warm:
+            _start_warmer(provider, warm_interval_s)
+            print(f"[serve] 已开后台预热：每 {warm_interval_s:.0f}s 检查一次，剩余不足 3 小时就提前刷新")
     print(f"[serve] 手机需连校园网；Windows 防火墙要放行 {port}/TCP 入站")
     print("[serve] 只读 GET；Ctrl+C 停止")
     render_qr(url)
@@ -343,11 +476,30 @@ def run_server(
     return 0
 
 
+def _start_warmer(provider: Callable[[], str], interval_s: float) -> threading.Thread:
+    """后台预热线程：每隔 interval_s 调一次 provider；夜间不动作，避免半夜弹钉钉窗口。"""
+
+    def loop() -> None:
+        while True:
+            time.sleep(interval_s)
+            if not (7 <= time.localtime().tm_hour <= 22):
+                continue
+            try:
+                provider()
+            except Exception as exc:
+                print(f"[warm] 预热刷新失败：{exc}")
+
+    thread = threading.Thread(target=loop, name="mobile-token-warm", daemon=True)
+    thread.start()
+    return thread
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """解析命令行参数（独立成函数便于测试）。"""
     parser = argparse.ArgumentParser(description="电脑端 token 工具：校验 token、产 payload、局域网服务、二维码。")
     parser.add_argument("--plain", action="store_true", help="只打印 payload 并写 state/token_payload.txt，不起服务")
     parser.add_argument("--check", action="store_true", help="只校验 token 并打印剩余分钟")
+    parser.add_argument("--warm", action="store_true", help="serve 模式开后台预热：剩余不足 3 小时就提前刷新（默认关）")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"局域网服务端口（默认 {DEFAULT_PORT}）")
     parser.add_argument("--host", default=DEFAULT_HOST, help=f"监听地址（默认 {DEFAULT_HOST}）")
     return parser.parse_args(argv)
@@ -366,15 +518,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[check] {'通过' if ok else '失败'}：{detail}；token 剩余 {remaining_minutes(state):.0f} 分钟")
             return 0 if ok else 2
 
-        state = ensure_token()
-        ok, detail = validate_token(state)
-        if not ok:
-            print(f"[fail] token 校验失败：{detail}")
-            return 2
-        print(f"[token] 校验通过：{detail}；剩余 {remaining_minutes(state):.0f} 分钟")
-
-        payload_b64 = encode_payload(build_payload(state))
         if args.plain:
+            state = ensure_token()
+            ok, detail = validate_token(state)
+            if not ok:
+                print(f"[fail] token 校验失败：{detail}")
+                return 2
+            print(f"[token] 校验通过：{detail}；剩余 {remaining_minutes(state):.0f} 分钟")
+            payload_b64 = encode_payload(build_payload(state))
             print("[plain] payload（base64url，无 padding）:")
             print(payload_b64)
             target = write_payload_file(payload_b64)
@@ -383,7 +534,7 @@ def main(argv: list[str] | None = None) -> int:
             print("[plain] 手机页面选「粘贴 token」粘贴上面这行文本")
             return 0
 
-        return run_server(payload_b64, host=args.host, port=args.port)
+        return run_server(None, host=args.host, port=args.port, warm=args.warm)
     except RuntimeError as exc:
         print(f"[fail] {exc}")
         return 1

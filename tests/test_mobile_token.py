@@ -357,3 +357,192 @@ def test_load_state_missing_and_bad(tmp_path: Path) -> None:
     bad = tmp_path / "bad.json"
     bad.write_text("{", encoding="utf-8")
     assert mt.load_state(bad) == {}
+
+
+# ---------------- serve 模式：现场刷新 token ----------------
+def _decode_payload(b64: str) -> dict[str, Any]:
+    raw = base64.urlsafe_b64decode(b64 + "=" * (-len(b64) % 4))
+    return json.loads(raw.decode("utf-8"))
+
+
+def _write_state(path: Path, token: str = "tok-1", exp: int | None = None) -> dict[str, Any]:
+    exp = int(time.time()) + 4 * 3600 if exp is None else exp
+    state = {"token": token, "openid": "25200226", "nickname": "陶奕丞", "phone": "13867888707", "exp": exp}
+    path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    return state
+
+
+def test_dynamic_handler_redirects_with_fresh_payload(tmp_path: Path) -> None:
+    book = tmp_path / "book.html"
+    book.write_bytes(b"<html>x</html>")
+    payload = mt.encode_payload(mt.build_payload(STATE))
+    calls: list[int] = []
+
+    def provider() -> str:
+        calls.append(1)
+        return payload
+
+    server = mt.make_server(mt.make_handler(provider, book), host="127.0.0.1", port=0)
+    thread = mt.serve_in_thread(server)
+    try:
+        status, headers, body = http_get(server.server_address[1], "/")
+        assert status == 302
+        assert headers["location"] == "/book.html#p=" + payload
+        assert headers["referrer-policy"] == "no-referrer"
+        assert body == b""
+        assert len(calls) == 1  # 每次访问都现场取一次 payload
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_dynamic_handler_renders_503_when_refresh_fails(tmp_path: Path) -> None:
+    book = tmp_path / "book.html"
+    book.write_bytes(b"<html>x</html>")
+
+    def boom() -> str:
+        raise RuntimeError("钉钉没登录")
+
+    server = mt.make_server(mt.make_handler(boom, book), host="127.0.0.1", port=0)
+    thread = mt.serve_in_thread(server)
+    try:
+        status, headers, body = http_get(server.server_address[1], "/")
+        assert status == 503
+        assert headers["content-type"].startswith("text/html")
+        text = body.decode("utf-8")
+        assert "钉钉没登录" in text
+        assert "python tools/refresh_token.py" in text
+        assert "eyJ" not in text  # 错误页不泄露 token
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_payload_provider_reuses_cache_when_token_fresh(tmp_path: Path) -> None:
+    state_path = tmp_path / "token.json"
+    now = 1_800_000_000
+    _write_state(state_path, "tok-fresh", now + 4 * 3600)
+    seen: list[str] = []
+
+    def validate(state: dict[str, Any]) -> tuple[bool, str]:
+        seen.append(str(state.get("token")))
+        return True, "ok"
+
+    def no_ensure(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("token 还够用时不应该刷新")
+
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(mt, "ensure_token", no_ensure)
+        provider = mt.make_payload_provider(state_path=state_path, validate=validate, clock=lambda: now)
+        first = provider()
+        second = provider()
+    finally:
+        monkeypatch.undo()
+
+    assert first == second
+    assert seen == ["tok-fresh"]  # 第二次命中缓存，不再校验
+    assert _decode_payload(first)["token"] == "tok-fresh"
+
+
+def test_payload_provider_refreshes_when_expiring(tmp_path: Path) -> None:
+    state_path = tmp_path / "token.json"
+    now = 1_800_000_000
+    _write_state(state_path, "tok-old", now + 60)
+    refreshed = {"token": "tok-new", "openid": "25200226", "nickname": "n", "phone": "p", "exp": now + 4 * 3600}
+
+    def fake_ensure(need_s: int, *, state_path: Any = None) -> dict[str, Any]:
+        assert need_s == mt.DEFAULT_NEED_S
+        Path(state_path).write_text(json.dumps(refreshed, ensure_ascii=False), encoding="utf-8")
+        return refreshed
+
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(mt, "ensure_token", fake_ensure)
+        provider = mt.make_payload_provider(state_path=state_path, validate=lambda s: (True, "ok"), clock=lambda: now)
+        b64 = provider()
+    finally:
+        monkeypatch.undo()
+
+    assert _decode_payload(b64)["token"] == "tok-new"
+
+
+def test_payload_provider_force_refreshes_when_validation_fails(tmp_path: Path) -> None:
+    state_path = tmp_path / "token.json"
+    now = 1_800_000_000
+    _write_state(state_path, "tok-stale", now + 4 * 3600)
+    refreshed = {"token": "tok-good", "openid": "25200226", "nickname": "n", "phone": "p", "exp": now + 4 * 3600}
+    results = iter([(False, "HTTP 401"), (True, "ok")])
+    refresh_calls: list[int] = []
+
+    def fake_refresh(*, state_path: Any = None, timeout_s: float = 180.0) -> dict[str, Any]:
+        refresh_calls.append(1)
+        Path(state_path).write_text(json.dumps(refreshed, ensure_ascii=False), encoding="utf-8")
+        return refreshed
+
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(mt, "refresh_now", fake_refresh)
+        provider = mt.make_payload_provider(
+            state_path=state_path, validate=lambda s: next(results), clock=lambda: now
+        )
+        b64 = provider()
+    finally:
+        monkeypatch.undo()
+
+    assert refresh_calls == [1]
+    assert _decode_payload(b64)["token"] == "tok-good"
+
+
+def test_payload_provider_raises_when_refresh_still_invalid(tmp_path: Path) -> None:
+    state_path = tmp_path / "token.json"
+    now = 1_800_000_000
+    _write_state(state_path, "tok-stale", now + 4 * 3600)
+    refreshed = {"token": "tok-still-bad", "openid": "25200226", "nickname": "n", "phone": "p", "exp": now + 4 * 3600}
+
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(
+            mt, "refresh_now", lambda **kwargs: refreshed
+        )
+        provider = mt.make_payload_provider(
+            state_path=state_path, validate=lambda s: (False, "HTTP 401"), clock=lambda: now
+        )
+        with pytest.raises(RuntimeError, match="仍不可用"):
+            provider()
+    finally:
+        monkeypatch.undo()
+
+
+def test_ensure_token_reports_timeout(tmp_path: Path) -> None:
+    def fake_run(*args: Any, **kwargs: Any) -> Any:
+        raise mt.subprocess.TimeoutExpired(cmd="refresh", timeout=1)
+
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(mt.subprocess, "run", fake_run)
+        with pytest.raises(RuntimeError, match="超时"):
+            mt.ensure_token(state_path=tmp_path / "token.json")
+    finally:
+        monkeypatch.undo()
+
+
+def test_refresh_now_reports_nonzero_exit(tmp_path: Path) -> None:
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.setattr(mt.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1))
+        with pytest.raises(RuntimeError, match="强制刷新 token 失败"):
+            mt.refresh_now(state_path=tmp_path / "token.json")
+    finally:
+        monkeypatch.undo()
+
+
+def test_parse_args_warm_flag() -> None:
+    assert mt.parse_args([]).warm is False
+    assert mt.parse_args(["--warm"]).warm is True
+
+
+def test_run_server_returns_3_when_book_missing(tmp_path: Path) -> None:
+    assert mt.run_server("payload", book_path=tmp_path / "missing.html") == 3
